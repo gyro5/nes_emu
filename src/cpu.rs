@@ -142,13 +142,18 @@ impl CPU {
                 let base = self.mem_read(self.pc);
                 let ptr_to_addr = base.wrapping_add(self.register_x);
 
-                self.mem_read_u16(ptr_to_addr as u16)
+                // self.mem_read_u16(ptr_to_addr as u16)
+                let lo = self.mem_read(ptr_to_addr as u16) as u16;
+                let hi = self.mem_read(ptr_to_addr.wrapping_add(1) as u16) as u16;
+                (hi << 8) | lo
             }
 
             AddressingMode::IndirectY => {
                 let ptr_to_base = self.mem_read(self.pc);
 
-                let base = self.mem_read_u16(ptr_to_base as u16);
+                let lo = self.mem_read(ptr_to_base as u16) as u16;
+                let hi = self.mem_read(ptr_to_base.wrapping_add(1) as u16) as u16;
+                let base = (hi << 8) | lo;
                 base.wrapping_add(self.register_y as u16)
             }
 
@@ -214,7 +219,7 @@ impl CPU {
         // Overflow: use formular from
         // https://www.righto.com/2012/12/the-6502-overflow-flag-explained.html
         let sum = u16_sum as u8; // "as" will truncate the value
-        if (self.register_a ^ sum) & (operand ^ sum) ^ 0x80 != 0 {
+        if (self.register_a ^ sum) & (operand ^ sum) & 0x80 != 0 {
             self.status.insert(CpuFlags::OVERFLOW);
         } else {
             self.status.remove(CpuFlags::OVERFLOW);
@@ -329,10 +334,19 @@ impl CPU {
                     let arg = self.get_byte_by_addr_mode(mode);
                     let result = arg & self.register_a;
                     self.update_zero_and_neg_flags(result);
-                    if result & 0b0100_0000 != 0 {
+
+                    // NES wiki: Overflow flag <- bit 6 of mem
+                    if arg & 0b0100_0000 != 0 {
                         self.status.insert(CpuFlags::OVERFLOW);
                     } else {
                         self.status.remove(CpuFlags::OVERFLOW);
+                    }
+
+                    // NES wiki: Negative flag <- bit 7 of mem
+                    if arg & 0b1000_0000 != 0 {
+                        self.status.insert(CpuFlags::NEGATIVE);
+                    } else {
+                        self.status.remove(CpuFlags::NEGATIVE);
                     }
                 }
 
@@ -421,39 +435,40 @@ impl CPU {
                 0xC8 => self.set_reg_y(self.register_y.wrapping_add(1)),
 
                 // JMP - Jump to address
-                0x4C | 0x6C => {
+                0x4C => {
                     let addr = self.mem_read_u16(self.pc);
                     self.pc = addr;
                     // Note: Indirect jump might have problem
                     // --> See: https://www.nesdev.org/obelisk-6502-guide/reference.html#JMP
                 }
 
-                // JMP - Jump with 6502 bug - NOT NEEDED FOR NOW
-                // 0x6C => {
-                //     let mem_address = self.mem_read_u16(self.pc);
-                //     // let indirect_ref = self.mem_read_u16(mem_address);
-                //     //6502 bug mode with with page boundary:
-                //     //  if address $3000 contains $40, $30FF contains $80, and $3100 contains $50,
-                //     // the result of JMP ($30FF) will be a transfer of control to $4080 rather than $5080 as you intended
-                //     // i.e. the 6502 took the low byte of the address from $30FF and the high byte from $3000
+                // JMP - Jump with 6502 bug
+                0x6C => {
+                    let mem_address = self.mem_read_u16(self.pc);
+                    // let indirect_ref = self.mem_read_u16(mem_address);
+                    //6502 bug mode with with page boundary:
+                    //  if address $3000 contains $40, $30FF contains $80, and $3100 contains $50,
+                    // the result of JMP ($30FF) will be a transfer of control to $4080 rather than $5080 as you intended
+                    // i.e. the 6502 took the low byte of the address from $30FF and the high byte from $3000
 
-                //     let indirect_ref = if mem_address & 0x00FF == 0x00FF {
-                //         let lo = self.mem_read(mem_address);
-                //         let hi = self.mem_read(mem_address & 0xFF00);
-                //         (hi as u16) << 8 | (lo as u16)
-                //     } else {
-                //         self.mem_read_u16(mem_address)
-                //     };
+                    let indirect_ref = if mem_address & 0x00FF == 0x00FF {
+                        let lo = self.mem_read(mem_address);
+                        let hi = self.mem_read(mem_address & 0xFF00);
+                        (hi as u16) << 8 | (lo as u16)
+                    } else {
+                        self.mem_read_u16(mem_address)
+                    };
 
-                //     self.pc = indirect_ref;
-                // }
+                    self.pc = indirect_ref;
+                }
 
                 // JSR - Jump to subroutine
                 0x20 => {
                     // Note: pc is already incremented and points to the address to jump to
                     // after the opcode is read.
+                    // ([pc][][next_pc], [pc][] is the address of the subroutine)
                     let next_pc = self.pc + 2;
-                    self.stack_push_u16(next_pc - 1);
+                    self.stack_push_u16(next_pc - 1); // save the return address
                     self.pc = self.mem_read_u16(self.pc);
                 }
 
@@ -540,7 +555,7 @@ impl CPU {
                     let value = self.stack_pop();
                     self.status = CpuFlags::from_bits_retain(value);
                     self.status.remove(CpuFlags::BREAK);
-                    self.status.remove(CpuFlags::BREAK2);
+                    self.status.insert(CpuFlags::BREAK2);
                 }
 
                 // ROL - Rotate left reg A
@@ -575,6 +590,42 @@ impl CPU {
                     }
 
                     let result = (value << 1) | carry_bit;
+                    self.mem_write(addr, result);
+                    self.update_zero_and_neg_flags(result);
+                }
+
+                // ROR - Rotate right reg A
+                0x6A => {
+                    let carry_bit = if self.status.contains(CpuFlags::CARRY) {
+                        1
+                    } else {
+                        0
+                    };
+                    if self.register_a & 0x0000_0001 != 0 {
+                        self.status.insert(CpuFlags::CARRY);
+                    } else {
+                        self.status.remove(CpuFlags::CARRY);
+                    }
+                    self.set_reg_a((self.register_a >> 1) | (carry_bit << 7));
+                }
+
+                // ROR - Rotate right memory
+                0x66 | 0x76 | 0x6E | 0x7E => {
+                    let addr = self.get_operand_address(mode);
+                    let value = self.mem_read(addr);
+
+                    let carry_bit = if self.status.contains(CpuFlags::CARRY) {
+                        1
+                    } else {
+                        0
+                    };
+                    if value & 0x0000_0001 != 0 {
+                        self.status.insert(CpuFlags::CARRY);
+                    } else {
+                        self.status.remove(CpuFlags::CARRY);
+                    }
+
+                    let result = (value >> 1) | (carry_bit << 7);
                     self.mem_write(addr, result);
                     self.update_zero_and_neg_flags(result);
                 }
@@ -647,7 +698,10 @@ impl CPU {
                 // TYA - Transfer Y to A
                 0x98 => self.set_reg_a(self.register_y),
 
-                _ => todo!(),
+                _ => {
+                    println!("{:02X}", code);
+                    todo!()
+                },
             }
 
             // Increment pc according to OpCode size if didn't jump

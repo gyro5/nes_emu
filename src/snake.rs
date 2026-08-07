@@ -51,7 +51,7 @@ pub fn run() {
 
     let mut rng = rand::rng();
 
-    // Load the game
+    // Load the game into a byte vector, then create a Rom
     let bytes: Vec<u8> = std::fs::read("nes/snake.nes").unwrap();
     let rom = Rom::new(&bytes).unwrap();
 
