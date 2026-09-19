@@ -7,6 +7,7 @@ pub mod opcode;
 pub mod rom;
 pub mod snake;
 pub mod trace;
+pub mod ppu;
 
 fn main() {
     // snake::run();
