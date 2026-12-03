@@ -15,13 +15,13 @@ pub enum AddressingMode {
 
 pub trait Mem {
     /// Return a byte at addr from the memory
-    fn mem_read(&self, addr: u16) -> u8;
+    fn mem_read(&mut self, addr: u16) -> u8;
 
     /// Write a byte to the address addr in the memory
     fn mem_write(&mut self, addr: u16, data: u8);
 
     /// Read 2 bytes from the memory
-    fn mem_read_u16(&self, addr: u16) -> u16 {
+    fn mem_read_u16(&mut self, addr: u16) -> u16 {
         // Address is in little-endian
         let lo = self.mem_read(addr) as u16;
         let hi = self.mem_read(addr.wrapping_add(1)) as u16;

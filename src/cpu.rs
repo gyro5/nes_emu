@@ -46,7 +46,7 @@ const STACK_RESET: u8 = 0xFD;
 const STACK_BASE: u16 = 0x100;
 
 impl Mem for CPU {
-    fn mem_read(&self, addr: u16) -> u8 {
+    fn mem_read(&mut self, addr: u16) -> u8 {
         self.bus.mem_read(addr)
     }
 
@@ -110,7 +110,7 @@ impl CPU {
 
     /// Get the address of the operand, depending on the addressing mode,
     /// assuming the PC has been incremented.
-    pub fn get_operand_address(&self, mode: &AddressingMode) -> u16 {
+    pub fn get_operand_address(&mut self, mode: &AddressingMode) -> u16 {
         match mode {
             AddressingMode::Immediate => self.pc,
 

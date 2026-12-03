@@ -1,0 +1,503 @@
+pub mod ppu_addr_reg;
+pub mod ppu_ctrl_reg;
+pub mod ppu_mask_reg;
+pub mod ppu_scroll_reg;
+pub mod ppu_status_reg;
+
+use crate::ppu::ppu_addr_reg::AddressRegister;
+use crate::ppu::ppu_ctrl_reg::ControlRegister;
+use crate::ppu::ppu_mask_reg::MaskRegister;
+use crate::ppu::ppu_scroll_reg::ScrollRegister;
+use crate::ppu::ppu_status_reg::StatusRegister;
+use crate::rom::Mirroring;
+
+/*
+PPU Memory Map:
+[0x0000 - 0x1FFF]: CHR ROM
+[0x2000 - 0x3EFF]: Name tables (VRAM)
+[0x3F00 - 0x3FFF]: Pallette tables
+[0x4000 - 0xFFFF]: Mirrors the above.
+*/
+
+/*
+PPU register (mapped address in CPU memory map):
+- Controller  (0x2000): Instruct PPU general logic flow
+- Mask        (0x2001): Instruct PPU how to render graphic
+- Status      (0x2002): Read-only for CPU to report PPU status
+- OAM address (0x2003): Object Attribute Memory (sprites) address
+- OAM data    (0x2004): Object Attribute Memory (sprites) data
+- Scroll      (0x2005): Instruct PPU how to set viewport
+- Address     (0x2006): PPU memory address (for CPU to access)
+- Data        (0x2007): PPU memory data (to send to CPU)
+
+=> These 8 registers are mirrored every 8 bytes from 0x2000 to 0x3FFF
+in the CPU memory map.
+=> Also: 0x4014 -> For fast copying of 256 bytes from CPU RAM to OAM
+
+For example, if the CPU wants to access 0xABCD in PPU memory:
+    LDA #$AB    // Load first address byte into register A
+    STA $2006   // Store register A into 0x2006 (PPU address register)
+    LDA #$CD    // Load second address byte into register A
+    STA $2006   // Store register A into 0x2006 (again)
+
+Then, to actually request the data:
+    LDA $2007   // Store data from 0x2007 (PPU data register) to register A
+
+But this is a dummy read because the PPU needs to actually fetch the data,
+so the CPU needs to read 0x2007 one more time to get the requested data:
+    LDA $2007   // Again
+
+NOTE: This buffered reading behavior is specific only to ROM and RAM.
+Reading palette data from $3F00-$3FFF works differently. The palette data
+is placed immediately on the data bus, and hence no dummy read is required.
+
+Also note that read/write to 0x2007 increments the PPU Address
+(at 0x2006). The increment size is determined by the state of the
+Control register (0x2000).
+*/
+
+pub trait PPU {
+    fn write_to_ppu_ctrl_reg(&mut self, value: u8);
+    fn write_to_mask(&mut self, value: u8);
+    fn read_status(&mut self) -> u8;
+    fn write_to_oam_addr(&mut self, value: u8);
+    fn write_to_oam_data(&mut self, value: u8);
+    fn read_oam_data(&self) -> u8;
+    fn write_to_scroll(&mut self, value: u8);
+    fn write_to_ppu_addr_reg(&mut self, value: u8);
+    fn write_to_data(&mut self, value: u8);
+    fn read_data(&mut self) -> u8;
+    fn write_oam_dma(&mut self, values: &[u8; 256]);
+}
+
+pub struct NesPPU {
+    pub chr_rom: Vec<u8>,     // Graphic data from ROM
+    pub mirroring: Mirroring, // Should be provided by ROM
+
+    ctrl_reg: ControlRegister, // Control register (0x2000)
+    mask_reg: MaskRegister,    // PPU mask register (0x2001)
+    stat_reg: StatusRegister,  // PPU status register (0x2002)
+    scrl_reg: ScrollRegister,  // PPU scroll register (ox2005)
+    addr_reg: AddressRegister, // PPU address register (0x2006)
+    pub vram: [u8; 2048],      // VRAM, 2 KiB
+
+    pub oam_addr: u8,
+    pub oam_data: [u8; 256],     // Internal memory for sprite states
+    pub palette_table: [u8; 32], // Internal memory for pallette tables
+
+    internal_buffer: u8, // See explanation above about read from CPU
+}
+
+impl NesPPU {
+    // The 2 parameters are provided by the catridge/ROM, the other
+    // fields of the struct are for the PPU's memory.
+    pub fn new(chr_rom: Vec<u8>, mirroring: Mirroring) -> Self {
+        NesPPU {
+            chr_rom,
+            mirroring,
+            ctrl_reg: ControlRegister::new(),
+            mask_reg: MaskRegister::new(),
+            stat_reg: StatusRegister::new(),
+            scrl_reg: ScrollRegister::new(),
+            addr_reg: AddressRegister::new(),
+            vram: [0; 2048],
+            oam_addr: 0,
+            oam_data: [0; 256],
+            palette_table: [0; 32],
+            internal_buffer: 0,
+        }
+    }
+
+    /// Create a new PPU struct with an empty ROM (for testing)
+    pub fn new_empty_rom() -> Self {
+        NesPPU::new(vec![0; 2048], Mirroring::Horizontal)
+    }
+
+    /// Increment the PPU address register by the amount specified in the control register.
+    fn increment_vram_addr(&mut self) {
+        self.addr_reg
+            .increment(self.ctrl_reg.vram_addr_increment_amount());
+    }
+
+    /// ABOUT MIRRORING:
+    ///
+    /// NES uses 1 KiB of VRAM to represent a single screen state.
+    /// Having 2 KiB of VRAM onboard means that NES can keep a state of 2 screens.
+    ///
+    /// 4 KiB of address space in PPU memory map is used for 2 KiB of VRAM.
+    /// -> Mirroring:
+    /// - Addresses of A and B in VRAM: 0x000..0x400 and 0x400..0x800.
+    /// - After subtracting the 0x2000 from the address range below, we will need to
+    /// calculate the block (A or B) an address should be in, based on:
+    ///
+    /// ```
+    ///     Horizontal:
+    ///         [ A: 0x2000..0x2400 (0) ] [ a: 0x2400..0x2800 (1) ]
+    ///         [ B: 0x2800..0x2C00 (2) ] [ b: 0x2C00..0x3000 (3) ]
+    ///
+    ///     Vertical:
+    ///         [ A: 0x2000..0x2400 (0) ] [ B: 0x2400..0x2800 (1) ]
+    ///         [ a: 0x2800..0x2C00 (2) ] [ b: 0x2C00..0x3000 (3) ]
+    /// ```
+    ///
+    /// NOTE:
+    /// - a, b are mirrors of A, B
+    /// - Format above: `[ name: range (name table index) ]`
+    /// - `[0x3000..=0x3EFF]` is a mirror of `[0x2000..=0x2EFF]`.
+    pub fn get_mirrored_vram_addr(&self, addr: u16) -> u16 {
+        // Mirror down 0x3000-0x3EFF to 0x2000 - 0x2EFF
+        let mirrored_vram = addr & 0x2FFF;
+
+        // Convert to vram index (bc vram address starts at 0x2000)
+        let vram_index = mirrored_vram - 0x2000;
+
+        // Convert to name table index (aka which of the 4 blocks A, a, B, b)
+        let name_table = vram_index / 0x400;
+
+        // Convert to VRAM addresses of A and B as noted above
+        match (&self.mirroring, name_table) {
+            // Horizontal a -> Map to A
+            (Mirroring::Horizontal, 1) => vram_index - 0x400,
+
+            // Horizontal B -> Map to range of B in VRAM
+            (Mirroring::Horizontal, 2) => vram_index - 0x400,
+
+            // Horizontal b -> Map to same range as B
+            (Mirroring::Horizontal, 3) => vram_index - 0x800,
+
+            // Vertical a, b -> Map to A, B
+            (Mirroring::Vertical, 2) | (Mirroring::Vertical, 3) => vram_index - 0x800,
+
+            // Name table index 0 -> Block A always
+            _ => vram_index,
+        }
+    }
+}
+
+impl PPU for NesPPU {
+    /// Read and return a byte from the PPU memory using the address stored in the PPU's
+    /// address register, then store the result in the internal buffer and return.
+    fn read_data(&mut self) -> u8 {
+        // Get the address from the address register, then increment
+        let address = self.addr_reg.get();
+        self.increment_vram_addr();
+
+        match address {
+            // Read from CHR ROM and RAM has the internal buffer behaviour
+            0x0000..=0x1FFF => {
+                // Read from CHR ROM
+                let res = self.internal_buffer;
+                self.internal_buffer = self.chr_rom[address as usize];
+                res
+            }
+
+            0x2000..=0x2FFF => {
+                // Read from RAM
+                let res = self.internal_buffer;
+                self.internal_buffer = self.vram[self.get_mirrored_vram_addr(address) as usize];
+                res
+            }
+
+            0x3000..=0x3EFF => {
+                panic!("Address {address} is within 0x3000..0x3EFF and not expected to be used.")
+            }
+
+            0x3F00..=0x3FFF => self.palette_table[(address - 0x3F00) as usize],
+
+            _ => panic!("Unexpected access to mirrored space: {address}"),
+        }
+    }
+
+    /// Write a byte to the PPU memory using the address stored
+    /// in the PPU's address register (write to vram or palette table).
+    fn write_to_data(&mut self, value: u8) {
+        let address = self.addr_reg.get();
+
+        match address {
+            // CHR ROM address range
+            0x0000..=0x1FFF => println!("attempt to write to CHR ROM at {address}"),
+
+            // VRAM range
+            0x2000..=0x2FFF => {
+                self.vram[self.get_mirrored_vram_addr(address) as usize] = value;
+            }
+
+            // Unused address
+            0x3000..=0x3EFF => unimplemented!("address {address} shouldn't be used"),
+
+            // Addresses 3F10,3F14,3F18,3F1C are mirrors of 3F00,3F04,3F08,3F0C
+            0x3F10 | 0x3F14 | 0x3F18 | 0x3F1c => {
+                let addr_mirror = address - 0x10;
+                self.palette_table[(addr_mirror - 0x3F00) as usize] = value;
+            }
+
+            // Palette table address range
+            0x3f00..=0x3fff => {
+                self.palette_table[(address - 0x3F00) as usize] = value;
+            }
+
+            _ => panic!("unexpected access to mirrored space {address}"),
+        }
+    }
+
+    /// Write a value to the Address register of the PPU
+    fn write_to_ppu_addr_reg(&mut self, value: u8) {
+        self.addr_reg.update(value);
+    }
+
+    /// Write a value to the Control register of the PPU
+    fn write_to_ppu_ctrl_reg(&mut self, value: u8) {
+        self.ctrl_reg.update(value);
+    }
+
+    /// Update the PPU mask register
+    fn write_to_mask(&mut self, value: u8) {
+        self.mask_reg.update(value);
+    }
+
+    /// Read the PPU status register. Note that this has side effects.
+    /// See: https://www.nesdev.org/wiki/PPU_registers
+    fn read_status(&mut self) -> u8 {
+        let data = self.stat_reg.snapshot();
+
+        // This is because reading PPU status causes it to reset VBLANK,
+        // address latch, and scroll latch.
+        self.stat_reg.reset_vblank_status();
+        self.addr_reg.reset_latch();
+        self.scrl_reg.reset_latch();
+
+        data
+    }
+
+    /// Update the PPU OAM address register
+    fn write_to_oam_addr(&mut self, value: u8) {
+        self.oam_addr = value;
+    }
+
+    /// Write to the PPU OAM memory and increment the OAM address register
+    /// (OAM is the memory buffer for sprites)
+    fn write_to_oam_data(&mut self, value: u8) {
+        self.oam_data[self.oam_addr as usize] = value;
+        self.oam_addr = self.oam_addr.wrapping_add(1);
+    }
+
+    /// Return the value of the OAM byte at the current OAM address
+    fn read_oam_data(&self) -> u8 {
+        self.oam_data[self.oam_addr as usize]
+    }
+
+    /// Write to the PPU scroll register
+    fn write_to_scroll(&mut self, value: u8) {
+        self.scrl_reg.write(value);
+    }
+
+    /// Perform a DMA write to OAM buffer, starting from address in
+    /// the OAM address register (ie. write 256 bytes to OAM buffer directly)
+    fn write_oam_dma(&mut self, values: &[u8; 256]) {
+        for &byte in values.iter() {
+            self.oam_data[self.oam_addr as usize] = byte;
+            self.oam_addr = self.oam_addr.wrapping_add(1);
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod test {
+    use super::*;
+
+    #[test]
+    fn test_ppu_vram_writes() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.write_to_ppu_addr_reg(0x23);
+        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_data(0x66);
+
+        assert_eq!(ppu.vram[0x0305], 0x66);
+    }
+
+    #[test]
+    fn test_ppu_vram_reads() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.write_to_ppu_ctrl_reg(0);
+        ppu.vram[0x0305] = 0x66;
+
+        ppu.write_to_ppu_addr_reg(0x23);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.read_data(); //load_into_buffer
+        assert_eq!(ppu.addr_reg.get(), 0x2306);
+        assert_eq!(ppu.read_data(), 0x66);
+    }
+
+    #[test]
+    fn test_ppu_vram_reads_cross_page() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.write_to_ppu_ctrl_reg(0);
+        ppu.vram[0x01ff] = 0x66;
+        ppu.vram[0x0200] = 0x77;
+
+        ppu.write_to_ppu_addr_reg(0x21);
+        ppu.write_to_ppu_addr_reg(0xff);
+
+        ppu.read_data(); //load_into_buffer
+        assert_eq!(ppu.read_data(), 0x66);
+        assert_eq!(ppu.read_data(), 0x77);
+    }
+
+    #[test]
+    fn test_ppu_vram_reads_step_32() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.write_to_ppu_ctrl_reg(0b100);
+        ppu.vram[0x01ff] = 0x66;
+        ppu.vram[0x01ff + 32] = 0x77;
+        ppu.vram[0x01ff + 64] = 0x88;
+
+        ppu.write_to_ppu_addr_reg(0x21);
+        ppu.write_to_ppu_addr_reg(0xff);
+
+        ppu.read_data(); //load_into_buffer
+        assert_eq!(ppu.read_data(), 0x66);
+        assert_eq!(ppu.read_data(), 0x77);
+        assert_eq!(ppu.read_data(), 0x88);
+    }
+
+    // Horizontal: https://wiki.nesdev.com/w/index.php/Mirroring
+    //   [0x2000 A ] [0x2400 a ]
+    //   [0x2800 B ] [0x2C00 b ]
+    #[test]
+    fn test_vram_horizontal_mirror() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.write_to_ppu_addr_reg(0x24);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.write_to_data(0x66); //write to a
+
+        ppu.write_to_ppu_addr_reg(0x28);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.write_to_data(0x77); //write to B
+
+        ppu.write_to_ppu_addr_reg(0x20);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.read_data(); //load into buffer
+        assert_eq!(ppu.read_data(), 0x66); //read from A
+
+        ppu.write_to_ppu_addr_reg(0x2C);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.read_data(); //load into buffer
+        assert_eq!(ppu.read_data(), 0x77); //read from b
+    }
+
+    // Vertical: https://wiki.nesdev.com/w/index.php/Mirroring
+    //   [0x2000 A ] [0x2400 B ]
+    //   [0x2800 a ] [0x2C00 b ]
+    #[test]
+    fn test_vram_vertical_mirror() {
+        let mut ppu = NesPPU::new(vec![0; 2048], Mirroring::Vertical);
+
+        ppu.write_to_ppu_addr_reg(0x20);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.write_to_data(0x66); //write to A
+
+        ppu.write_to_ppu_addr_reg(0x2C);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.write_to_data(0x77); //write to b
+
+        ppu.write_to_ppu_addr_reg(0x28);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.read_data(); //load into buffer
+        assert_eq!(ppu.read_data(), 0x66); //read from a
+
+        ppu.write_to_ppu_addr_reg(0x24);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.read_data(); //load into buffer
+        assert_eq!(ppu.read_data(), 0x77); //read from B
+    }
+
+    #[test]
+    fn test_read_status_resets_latch() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.vram[0x0305] = 0x66;
+
+        ppu.write_to_ppu_addr_reg(0x21);
+        ppu.write_to_ppu_addr_reg(0x23);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.read_data(); //load_into_buffer
+        assert_ne!(ppu.read_data(), 0x66);
+
+        ppu.read_status();
+
+        ppu.write_to_ppu_addr_reg(0x23);
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.read_data(); //load_into_buffer
+        assert_eq!(ppu.read_data(), 0x66);
+    }
+
+    #[test]
+    fn test_ppu_vram_mirroring() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.write_to_ppu_ctrl_reg(0);
+        ppu.vram[0x0305] = 0x66;
+
+        ppu.write_to_ppu_addr_reg(0x63); //0x6305 -> 0x2305
+        ppu.write_to_ppu_addr_reg(0x05);
+
+        ppu.read_data(); //load into_buffer
+        assert_eq!(ppu.read_data(), 0x66);
+        // assert_eq!(ppu.addr.read(), 0x0306)
+    }
+
+    #[test]
+    fn test_read_status_resets_vblank() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.stat_reg.set_vblank_status(true);
+
+        let status = ppu.read_status();
+
+        assert_eq!(status >> 7, 1);
+        assert_eq!(ppu.stat_reg.snapshot() >> 7, 0);
+    }
+
+    #[test]
+    fn test_oam_read_write() {
+        let mut ppu = NesPPU::new_empty_rom();
+        ppu.write_to_oam_addr(0x10);
+        ppu.write_to_oam_data(0x66);
+        ppu.write_to_oam_data(0x77);
+
+        ppu.write_to_oam_addr(0x10);
+        assert_eq!(ppu.read_oam_data(), 0x66);
+
+        ppu.write_to_oam_addr(0x11);
+        assert_eq!(ppu.read_oam_data(), 0x77);
+    }
+
+    #[test]
+    fn test_oam_dma() {
+        let mut ppu = NesPPU::new_empty_rom();
+
+        let mut data = [0x66; 256];
+        data[0] = 0x77;
+        data[255] = 0x88;
+
+        ppu.write_to_oam_addr(0x10);
+        ppu.write_oam_dma(&data);
+
+        ppu.write_to_oam_addr(0xf); //wrap around
+        assert_eq!(ppu.read_oam_data(), 0x88);
+
+        ppu.write_to_oam_addr(0x10);
+        assert_eq!(ppu.read_oam_data(), 0x77);
+
+        ppu.write_to_oam_addr(0x11);
+        assert_eq!(ppu.read_oam_data(), 0x66);
+    }
+}
