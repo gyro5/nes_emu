@@ -10,6 +10,7 @@ pub enum AddressingMode {
     AbsoluteY,      // Absolute + Offset in reg Y
     IndirectX,      // Next byte + X as pointer to the address
     IndirectY,      // Next byte as pointer to the address, then + offset Y
+    Relative,       // Relative address (offset to current address)
     NoneAddressing, // No address
 }
 
@@ -34,5 +35,13 @@ pub trait Mem {
         let lo = (data & 0xff) as u8;
         self.mem_write(addr, lo);
         self.mem_write(addr.wrapping_add(1), hi);
+    }
+
+    /// Return true if reading 2 bytes from the passed address
+    /// will cross from page 0 to page 1
+    fn is_page_crossed(&self, addr: u16) -> bool {
+        let lo_page = addr & 0xFF00;
+        let hi_page = addr.wrapping_add(1) & 0xFF00;
+        lo_page != hi_page
     }
 }

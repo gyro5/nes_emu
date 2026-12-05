@@ -5,6 +5,8 @@ pub struct Bus {
     cpu_vram: [u8; 2048], // 2 KiB of ram
     prg_rom: Vec<u8>,
     ppu: NesPPU,
+
+    cycles: usize,
 }
 
 impl Bus {
@@ -15,6 +17,7 @@ impl Bus {
             cpu_vram: [0; 2048],
             prg_rom: rom.prg_rom,
             ppu,
+            cycles: 0,
         }
     }
 
@@ -24,6 +27,13 @@ impl Bus {
             addr %= 0x4000;
         }
         self.prg_rom[addr as usize]
+    }
+
+    /// Keep track of the number of CPU cycles just passed and propagate
+    /// the correct cycle count to other component like PPU.
+    pub fn tick(&mut self, cycles: u8) {
+        self.cycles += cycles as usize;
+        self.ppu.tick(cycles * 3);
     }
 }
 

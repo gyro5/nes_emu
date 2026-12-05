@@ -25,7 +25,7 @@ pub fn trace(cpu: &mut CPU) -> String {
         cpu.pc += 1;
         let addr = cpu.get_operand_address(mode);
         cpu.pc -= 1;
-        addr
+        addr.unwrap()
     };
 
     let (operand_bytes, details) = match mode {

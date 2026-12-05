@@ -86,6 +86,8 @@ pub struct NesPPU {
     pub palette_table: [u8; 32], // Internal memory for pallette tables
 
     internal_buffer: u8, // See explanation above about read from CPU
+    scanline: u16,
+    cycles: usize,
 }
 
 impl NesPPU {
@@ -105,6 +107,8 @@ impl NesPPU {
             oam_data: [0; 256],
             palette_table: [0; 32],
             internal_buffer: 0,
+            scanline: 0,
+            cycles: 0,
         }
     }
 
@@ -171,6 +175,39 @@ impl NesPPU {
             // Name table index 0 -> Block A always
             _ => vram_index,
         }
+    }
+
+    /// Keep track of the PPU cycles and calculate which scanline should be drawn.
+    /// Return true if a new frame will be rendered the next time the PPU run,
+    /// return false if the PPU is still drawing the current frame.
+    pub fn tick(&mut self, cycles: u8) -> bool {
+        // Advance PPU cycle
+        self.cycles += cycles as usize;
+
+        // 341 PPU cycles to render each scanline
+        if self.cycles >= 341 {
+            // Reset the cycles and increment the scanline count
+            self.cycles -= 341;
+            self.scanline += 1;
+
+            // Trigger NMI (Non-Maskable Interrupt) at the 241th scanlien
+            if self.scanline == 241 {
+                // If NMI interrupt is enabled (via the PPU control register)
+                if self.ctrl_reg.generate_vblank_nmi() {
+                    self.stat_reg.set_vblank_status(true);
+                    todo!("trigger NMI")
+                }
+            }
+
+            // Reset scanline to 0 after line 261 (aka new frame)
+            if self.scanline > 261 {
+                self.scanline = 0;
+                self.stat_reg.reset_vblank_status();
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 
