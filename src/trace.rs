@@ -58,7 +58,10 @@ pub fn trace(cpu: &mut CPU) -> String {
 
         AddressingMode::Absolute => (
             two_byte_operand,
-            format!("${operand2:02X}{operand1:02X} = {:02X}", cpu.mem_read(op_addr))
+            format!(
+                "${operand2:02X}{operand1:02X} = {:02X}",
+                cpu.mem_read(op_addr)
+            ),
         ),
 
         AddressingMode::AbsoluteX => (
@@ -105,42 +108,39 @@ pub fn trace(cpu: &mut CPU) -> String {
             ),
         ),
 
-        AddressingMode::NoneAddressing => match code {
-                0xD0 | 0x70 | 0x50 | 0x30 | 0xF0 | 0xB0 | 0x90 | 0x10 => {
-                    // Branching address, operand1 is the offset
-                    // Extra +1 because normally the pc is incremented
-                    let branch_addr = cpu.pc.wrapping_add(1 + 1).wrapping_add(operand1 as u16);
-                    (one_byte_operand, format!("${:04X}", branch_addr))
-                },
+        AddressingMode::Relative | AddressingMode::NoneAddressing => match code {
+            0xD0 | 0x70 | 0x50 | 0x30 | 0xF0 | 0xB0 | 0x90 | 0x10 => {
+                // Branching address, operand1 is the offset
+                // Extra +1 because normally the pc is incremented
+                let branch_addr = cpu.pc.wrapping_add(1 + 1).wrapping_add(operand1 as u16);
+                (one_byte_operand, format!("${:04X}", branch_addr))
+            }
 
-                // Unconditional JMP | Subroutine JSR
-                0x4C | 0x20 => (
+            // Unconditional JMP | Subroutine JSR
+            0x4C | 0x20 => (two_byte_operand, format!("${operand2:02X}{operand1:02X}")),
+
+            // JMP with 6502 bug
+            0x6C => {
+                let mem_address = cpu.mem_read_u16(cpu.pc + 1);
+
+                let indirect_ref = if mem_address & 0x00FF == 0x00FF {
+                    let lo = cpu.mem_read(mem_address);
+                    let hi = cpu.mem_read(mem_address & 0xFF00);
+                    (hi as u16) << 8 | (lo as u16)
+                } else {
+                    cpu.mem_read_u16(mem_address)
+                };
+
+                (
                     two_byte_operand,
-                    format!("${operand2:02X}{operand1:02X}")
-                ),
+                    format!("(${mem_address:04X}) = {indirect_ref:04X}"),
+                )
+            }
 
-                // JMP with 6502 bug
-                0x6C => {
-                    let mem_address = cpu.mem_read_u16(cpu.pc + 1);
+            0x0a | 0x4a | 0x2a | 0x6a => ("".to_string(), "A".to_string()),
 
-                    let indirect_ref = if mem_address & 0x00FF == 0x00FF {
-                        let lo = cpu.mem_read(mem_address);
-                        let hi = cpu.mem_read(mem_address & 0xFF00);
-                        (hi as u16) << 8 | (lo as u16)
-                    } else {
-                        cpu.mem_read_u16(mem_address)
-                    };
-
-                    (
-                        two_byte_operand,
-                        format!("(${mem_address:04X}) = {indirect_ref:04X}")
-                    )
-                },
-
-                0x0a | 0x4a | 0x2a | 0x6a => ("".to_string(), "A".to_string()),
-
-                _ => ("".to_string(), "".to_string()),
-            } ,
+            _ => ("".to_string(), "".to_string()),
+        },
     };
 
     format!(

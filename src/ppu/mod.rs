@@ -88,6 +88,7 @@ pub struct NesPPU {
     internal_buffer: u8, // See explanation above about read from CPU
     scanline: u16,
     cycles: usize,
+    pub nmi_interrupt: Option<u8>,
 }
 
 impl NesPPU {
@@ -109,6 +110,7 @@ impl NesPPU {
             internal_buffer: 0,
             scanline: 0,
             cycles: 0,
+            nmi_interrupt: None,
         }
     }
 
@@ -192,16 +194,20 @@ impl NesPPU {
 
             // Trigger NMI (Non-Maskable Interrupt) at the 241th scanlien
             if self.scanline == 241 {
+                self.stat_reg.set_vblank_status(true);
+                self.stat_reg.set_sprite_zero_hit(false);
+
                 // If NMI interrupt is enabled (via the PPU control register)
                 if self.ctrl_reg.generate_vblank_nmi() {
-                    self.stat_reg.set_vblank_status(true);
-                    todo!("trigger NMI")
+                    self.nmi_interrupt = Some(1);
                 }
             }
 
             // Reset scanline to 0 after line 261 (aka new frame)
             if self.scanline > 261 {
                 self.scanline = 0;
+                self.nmi_interrupt = None;
+                self.stat_reg.set_sprite_zero_hit(false);
                 self.stat_reg.reset_vblank_status();
                 return true;
             }
@@ -284,7 +290,14 @@ impl PPU for NesPPU {
 
     /// Write a value to the Control register of the PPU
     fn write_to_ppu_ctrl_reg(&mut self, value: u8) {
+        let prev_nmi_status = self.ctrl_reg.generate_vblank_nmi();
         self.ctrl_reg.update(value);
+
+        // Trigger interrupt if PPU is in VBLANK (via status register)
+        // and "Generate NMI" bit in control register is updated from 0 to 1.
+        if !prev_nmi_status && self.ctrl_reg.generate_vblank_nmi() && self.stat_reg.is_in_vblank() {
+            self.nmi_interrupt = Some(1);
+        }
     }
 
     /// Update the PPU mask register

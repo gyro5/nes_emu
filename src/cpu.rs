@@ -4,7 +4,7 @@ use crate::opcode::OPCODES_TABLE;
 use bitflags::bitflags;
 
 bitflags! {
-    /// # Status Register (P) http://wiki.nesdev.com/w/index.php/Status_flags
+    /// # Status Register (P) https://www.nesdev.org/wiki/Status_flag
     ///
     ///  7 6 5 4 3 2 1 0
     ///  N V _ B D I Z C
@@ -27,6 +27,31 @@ bitflags! {
         const OVERFLOW          = 0b01000000;
         const NEGATIVE          = 0b10000000;
     }
+}
+
+/// CPU interrupt
+mod interrupt {
+    #[derive(PartialEq, Eq)]
+    pub enum InterruptType {
+        NMI,
+    }
+
+    #[derive(PartialEq, Eq)]
+    pub(super) struct Interrupt {
+        pub(super) itype: InterruptType,
+        pub(super) vector_address: u16,
+        pub(super) break1_flag: bool,
+        pub(super) break2_flag: bool,
+        pub(super) cpu_cycles: u8,
+    }
+
+    pub(super) const NMI: Interrupt = Interrupt {
+        itype: InterruptType::NMI,
+        vector_address: 0xFFFA,
+        break1_flag: false,
+        break2_flag: true,
+        cpu_cycles: 2,
+    };
 }
 
 pub struct CPU {
@@ -86,7 +111,7 @@ impl CPU {
         self.sp = self.sp.wrapping_sub(1); // Stack grows down
     }
 
-    // Pop 1 byte from the stack
+    /// Pop 1 byte from the stack
     fn stack_pop(&mut self) -> u8 {
         // The value to read is the one right above sp
         self.sp = self.sp.wrapping_add(1);
@@ -101,7 +126,7 @@ impl CPU {
         self.stack_push(lo);
     }
 
-    // Pop 2 bytes from the stack
+    /// Pop 2 bytes from the stack
     fn stack_pop_u16(&mut self) -> u16 {
         let lo = self.stack_pop() as u16;
         let hi = self.stack_pop() as u16;
@@ -263,6 +288,28 @@ impl CPU {
         }
     }
 
+    /// Handle interrupt
+    fn handle_interrupt(&mut self, interrupt: interrupt::Interrupt) {
+        // Save current PC
+        self.stack_push_u16(self.pc);
+
+        // Set the BREAK flags (see https://www.nesdev.org/wiki/Status_flag)
+        // and save the current status
+        let mut flag = self.status.clone();
+        flag.set(CpuFlags::BREAK, interrupt.break1_flag);
+        flag.set(CpuFlags::BREAK2, interrupt.break2_flag);
+        self.stack_push(flag.bits());
+
+        // Disable interrupt (while handling the current one)
+        self.status.insert(CpuFlags::INTERRUPT_DISABLE);
+
+        // Advance the bus tick
+        self.bus.tick(interrupt.cpu_cycles);
+        
+        // Jump to the interrupt handling routine
+        self.pc = self.mem_read_u16(interrupt.vector_address);
+    }
+
     /// Run with no callback
     pub fn run(&mut self) {
         self.run_with_callback(|_| {});
@@ -276,7 +323,12 @@ impl CPU {
         let opcode_table = &(*OPCODES_TABLE);
 
         loop {
-            // Run the callback first
+            // Check for interrupt
+            if let Some(_nmi) = self.bus.poll_nmi_status() {
+                self.handle_interrupt(interrupt::NMI);
+            }
+
+            // Run the callback
             callback(self);
 
             // Get the next opcode
@@ -742,12 +794,14 @@ impl CPU {
             // Check for branching succeeds
             if did_branch {
                 cpu_cycles += 1;
-            }
 
-            // Check for page cross in the case of Relative addressing
-            if self.pc & 0xFF00 != save_pc & 0xFF00 {
-                // The current pc and the next pc are on different page
-                cpu_cycles += 1;
+                // Check for page cross in the case of Relative addressing
+                if let AddressingMode::Relative = mode
+                    && (self.pc & 0xFF00 != save_pc & 0xFF00)
+                {
+                    // The current pc and the next pc are on different page
+                    cpu_cycles += 1;
+                }
             }
 
             // Use catch-up method to sync the CPU and other components (PPU,..)

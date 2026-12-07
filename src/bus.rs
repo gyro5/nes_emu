@@ -35,6 +35,12 @@ impl Bus {
         self.cycles += cycles as usize;
         self.ppu.tick(cycles * 3);
     }
+
+    /// Poll the status of PPU NMI interrupt
+    pub fn poll_nmi_status(&mut self) -> Option<u8> {
+        // take() to take the value and leave None in PPU after
+        self.ppu.nmi_interrupt.take()
+    }
 }
 
 /*
@@ -96,6 +102,22 @@ impl Mem for Bus {
 
             0x2000 => {
                 self.ppu.write_to_ppu_ctrl_reg(data);
+            }
+
+            0x2001 => {
+                self.ppu.write_to_mask(data);
+            }
+
+            0x2003 => {
+                self.ppu.write_to_oam_addr(data);
+            }
+
+            0x2004 => {
+                self.ppu.write_to_oam_data(data);
+            }
+
+            0x2005 => {
+                self.ppu.write_to_scroll(data);
             }
 
             0x2006 => {
