@@ -1,4 +1,4 @@
-use clap::{Arg, Command};
+use clap::{Arg, Command, builder::PossibleValuesParser};
 
 pub mod bus;
 pub mod cpu;
@@ -25,6 +25,14 @@ fn main() {
                     Arg::new("rom")
                         .help("The ROM file to display tiles")
                         .required(true),
+                )
+                .arg(
+                    Arg::new("bank")
+                        .short('b')
+                        .long("bank")
+                        .default_value("left")
+                        .value_parser(PossibleValuesParser::new(["left", "right"]))
+                        .ignore_case(true),
                 ),
         )
         .get_matches();
@@ -32,13 +40,15 @@ fn main() {
     match app_m.subcommand_name() {
         Some("snake") => snake::run(),
         Some("tile") => {
-            let rom_path = app_m
-                .subcommand_matches("tile")
-                .unwrap()
-                .get_one::<String>("rom")
-                .unwrap();
+            let sub_m = app_m.subcommand_matches("tile").unwrap();
+            let rom_path = sub_m.get_one::<String>("rom").unwrap();
+            let bank = match sub_m.get_one::<String>("bank").unwrap().as_str() {
+                "left" => tile_viewer::Bank::Left,
+                "right" => tile_viewer::Bank::Right,
+                _ => panic!("Should not happen: clap should catch this"),
+            };
 
-            tile_viewer::run(rom_path);
+            tile_viewer::run(rom_path, bank);
         }
         _ => unreachable!("clap should ensure only valid subcommand is used"),
     }
