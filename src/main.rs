@@ -1,29 +1,53 @@
-use crate::{bus::Bus, cpu::CPU, rom::Rom};
+use clap::{Arg, Command};
 
 pub mod bus;
 pub mod cpu;
+pub mod frame;
 pub mod mem;
 pub mod opcode;
+pub mod pallette;
+pub mod ppu;
 pub mod rom;
 pub mod snake;
+pub mod tile_viewer;
 pub mod trace;
-pub mod ppu;
 
 fn main() {
-    // snake::run();
-    run_file("nes/nestest.nes", "nes/out.txt");
-}
+    let app_m = Command::new("nes_emu")
+        .arg_required_else_help(true)
+        .version("0.1.0")
+        .about("Toy NES emulator")
+        .subcommand(Command::new("snake").about("Run test snake game"))
+        .subcommand(
+            Command::new("tile")
+                .about("Run the tile viewer tool for the given ROM")
+                .arg(
+                    Arg::new("rom")
+                        .help("The ROM file to display tiles")
+                        .required(true),
+                ),
+        )
+        .get_matches();
 
-fn run_file(input_file_path: &str, _output_file_path: &str) {
-    // Load the game into a byte vector, then create a Rom
-    let bytes: Vec<u8> = std::fs::read(input_file_path).unwrap();
-    let rom = Rom::new(&bytes).unwrap();
+    match app_m.subcommand_name() {
+        Some("snake") => snake::run(),
+        Some("tile") => {
+            let rom_path = app_m
+                .subcommand_matches("tile")
+                .unwrap()
+                .get_one::<String>("rom")
+                .unwrap();
 
-    let mut cpu = CPU::new(Bus::new(rom));
-    cpu.reset();
-    cpu.pc = 0xC000;
+            tile_viewer::run(rom_path);
+        }
+        _ => unreachable!("clap should ensure only valid subcommand is used"),
+    }
 
-    cpu.run_with_callback(|cpu| {
-        println!("{}", trace::trace(cpu));
-    });
+    // let mut cpu = CPU::new(Bus::new(rom));
+    // cpu.reset();
+    // cpu.pc = 0xC000;
+
+    // cpu.run_with_callback(|cpu| {
+    //     println!("{}", trace::trace(cpu));
+    // });
 }

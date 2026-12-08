@@ -55,10 +55,10 @@ impl Rom {
         let mapper = (raw[7] & 0b1111_0000) | (raw[6] >> 4);
 
         // Get iNES format version
-        let ines_ver = (raw[7] >> 2) & 0b11;
-        if ines_ver != 0 {
-            return Err("iNES 2.0 is not supported".to_string());
-        }
+        // let ines_ver = (raw[7] >> 2) & 0b11;
+        // if ines_ver != 0 {
+        //     return Err("iNES 2.0 is not supported".to_string());
+        // }
 
         // Get mirroring mode
         let four_screen = (raw[6] & 0b1000) != 0;

@@ -59,7 +59,7 @@ for memory address for example, so the 2 high bits are ignored).
 
 const RAM_START: u16 = 0x0000;
 const RAM_MIRROR_END: u16 = 0x1FFF;
-const PPU_REGISTERS_START: u16 = 0x2000;
+const _PPU_REGISTERS_START: u16 = 0x2000;
 const PPU_REGISTERS_MIRROR_END: u16 = 0x3FFF;
 pub const PRG_START: u16 = 0x8000;
 const PRG_END: u16 = 0xFFFF;
