@@ -1,6 +1,33 @@
 use crate::ppu::PPU;
 use crate::{mem::Mem, ppu::NesPPU, rom::Rom};
 
+//  _______________ $10000  _______________
+// | PRG-ROM       |       |               |
+// | Upper Bank    |       |               |
+// |_ _ _ _ _ _ _ _| $C000 | PRG-ROM       |
+// | PRG-ROM       |       |               |
+// | Lower Bank    |       |               |
+// |_______________| $8000 |_______________|
+// | SRAM          |       | SRAM          |
+// |_______________| $6000 |_______________|
+// | Expansion ROM |       | Expansion ROM |
+// |_______________| $4020 |_______________|
+// | I/O Registers |       |               |
+// |_ _ _ _ _ _ _ _| $4000 |               |
+// | Mirrors       |       | I/O Registers |
+// | $2000-$2007   |       |               |
+// |_ _ _ _ _ _ _ _| $2008 |               |
+// | I/O Registers |       |               |
+// |_______________| $2000 |_______________|
+// | Mirrors       |       |               |
+// | $0000-$07FF   |       |               |
+// |_ _ _ _ _ _ _ _| $0800 |               |
+// | RAM           |       | RAM           |
+// |_ _ _ _ _ _ _ _| $0200 |               |
+// | Stack         |       |               |
+// |_ _ _ _ _ _ _ _| $0100 |               |
+// | Zero Page     |       |               |
+// |_______________| $0000 |_______________|
 pub struct Bus<'a> {
     cpu_vram: [u8; 2048], // 2 KiB of ram
     prg_rom: Vec<u8>,
@@ -66,7 +93,7 @@ About RAM mirroring:
 2 high bits of the 13-bit address, only use 11 bits).
 
 - PPU memory is also mirrored at [0x2000..0x2008], ..., [0x2008..0x4000] (ie.
-mirrored many times the 8 bits).
+mirrored many times the 8 bytes).
 
 This is because how the physical wiring works (ie. the chip only uses 11 pin
 for memory address for example, so the 2 high bits are ignored).
@@ -91,6 +118,8 @@ impl<'a> Mem for Bus<'a> {
             0x2000 | 0x2001 | 0x2003 | 0x2005 | 0x2006 | 0x4014 => {
                 panic!("Attempt to read from write-only PPU address {:x}", addr);
             }
+            0x2002 => self.ppu.read_status(),
+            0x2004 => self.ppu.read_oam_data(),
             0x2007 => self.ppu.read_data(),
 
             0x2008..=PPU_REGISTERS_MIRROR_END => {
@@ -101,7 +130,7 @@ impl<'a> Mem for Bus<'a> {
             PRG_START..=PRG_END => self.read_prg_byte(addr - PRG_START),
 
             _ => {
-                println!("Ignoring memory access at address {addr:#x}");
+                // panic!("Ignoring memory access at address {addr:#x}");
                 0
             }
         }
@@ -151,7 +180,7 @@ impl<'a> Mem for Bus<'a> {
             PRG_START..=PRG_END => panic!("Attempt to write to ROM"),
 
             _ => {
-                println!("Ignoring memory write at address {addr:#x}");
+                // println!("Ignoring memory write at address {addr:#x}");
             }
         }
     }

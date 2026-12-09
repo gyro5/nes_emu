@@ -56,7 +56,7 @@ impl ControlRegister {
     }
 
     pub fn get_bank_base_addr(&self) -> u16 {
-        if self.contains(ControlRegister::SPRITE_PATTERN_ADDR) {
+        if self.contains(ControlRegister::BACKROUND_PATTERN_ADDR) {
             0x1000
         } else {
             0x0000
