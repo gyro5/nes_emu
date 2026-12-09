@@ -1,4 +1,7 @@
-use crate::{frame::Frame, pallette, ppu::NesPPU};
+use crate::{ppu::NesPPU, render::frame::Frame};
+
+pub mod frame;
+pub mod pallette;
 
 pub fn render(ppu: &NesPPU, frame: &mut Frame) {
     let bank = ppu.ctrl_reg.get_bank_base_addr();

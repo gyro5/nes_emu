@@ -1,7 +1,7 @@
 use sdl3::{event::Event, keyboard::Keycode, pixels::PixelFormat, render};
 
 use crate::rom::Rom;
-use crate::{frame::Frame, pallette};
+use crate::{render::frame::Frame, render::pallette};
 
 /*
 8 KiB in [0x0000..0x2000] on PPU is for CHR ROM, containing tiles that will
