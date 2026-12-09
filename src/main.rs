@@ -122,10 +122,9 @@ fn main() {
         Some("trace") => {
             let rom_path = app_m.get_one::<String>("rom").expect("No ROM provided.");
             let sub_m = app_m.subcommand_matches("trace").unwrap();
-            let start = sub_m
-                .get_one::<String>("start")
-                .map(|s| u16::from_str_radix(s, 16))
-                .map(|res| res.expect("Starting address needs to be a 16-bit integer"));
+            let start = sub_m.get_one::<String>("start").map(|s| {
+                u16::from_str_radix(s, 16).expect("Starting address needs to be a 16-bit integer")
+            });
             trace::run(rom_path, start);
         }
         _ => unreachable!("clap should ensure only valid subcommand is used"),
