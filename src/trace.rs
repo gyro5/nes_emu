@@ -1,7 +1,9 @@
 use crate::{
+    bus::Bus,
     cpu::CPU,
     mem::{AddressingMode, Mem},
     opcode::OPCODES_TABLE,
+    rom::Rom,
 };
 
 pub fn trace(cpu: &mut CPU) -> String {
@@ -15,17 +17,18 @@ pub fn trace(cpu: &mut CPU) -> String {
     let two_byte_operand = format!("{operand1:02X} {operand2:02X}");
     let opcode = opcode_table
         .get(&code)
-        .unwrap_or_else(|| panic!("Opcode {code:x} not recognized."));
+        .unwrap_or_else(|| panic!("Opcode 0x{code:02X} not recognized."));
 
     let mode = &opcode.mode;
-    let op_addr = if let &AddressingMode::NoneAddressing = mode {
-        0xFFFF
-    } else {
-        // A bit hacky to not have to rewrite the get_operand_address function
-        cpu.pc += 1;
-        let addr = cpu.get_operand_address(mode);
-        cpu.pc -= 1;
-        addr.unwrap()
+    let op_addr = match mode {
+        AddressingMode::Relative | AddressingMode::NoneAddressing => 0xFFFF,
+        _ => {
+            // A bit hacky to not have to rewrite the get_operand_address function
+            cpu.pc += 1;
+            let addr = cpu.get_operand_address(mode);
+            cpu.pc -= 1;
+            addr.unwrap()
+        }
     };
 
     let (operand_bytes, details) = match mode {
@@ -156,6 +159,27 @@ pub fn trace(cpu: &mut CPU) -> String {
         cpu.status.bits(),
         cpu.sp
     )
+}
+
+pub fn run(rom_path: &str, start: Option<u16>) {
+    // Load the game into a byte vector, then create a Rom
+    let bytes: Vec<u8> = std::fs::read(rom_path).unwrap();
+    let rom = Rom::new(&bytes).unwrap();
+
+    // Create the bus and the CPU
+    let bus = Bus::new(rom, |_| {});
+    let mut cpu = CPU::new(bus);
+
+    // Prepare to run the trace
+    cpu.reset();
+    if let Some(start_addr) = start {
+        cpu.pc = start_addr;
+    }
+
+    // Run the trace
+    cpu.run_with_callback(|cpu| {
+        println!("{}", trace(cpu));
+    });
 }
 
 #[cfg(test)]

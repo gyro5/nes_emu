@@ -26,11 +26,6 @@ fn main() {
             Command::new("tile")
                 .about("Run the tile viewer tool for the given ROM")
                 .arg(
-                    Arg::new("rom")
-                        .help("The ROM file to display tiles")
-                        .required(true),
-                )
-                .arg(
                     Arg::new("bank")
                         .short('b')
                         .long("bank")
@@ -39,18 +34,23 @@ fn main() {
                         .ignore_case(true),
                 ),
         )
+        .subcommand(Command::new("play").about("Play a NES game"))
         .subcommand(
-            Command::new("play")
-                .about("Play a NES game")
-                .arg(Arg::new("rom").help("The ROM to play").required(true)),
+            Command::new("trace").about("Print a trace of the CPU").arg(
+                Arg::new("start")
+                    .short('s')
+                    .long("start")
+                    .help("Starting program counter address (for special test ROM)"),
+            ),
         )
+        .arg(Arg::new("rom").help("The ROM file"))
         .get_matches();
 
     match app_m.subcommand_name() {
         Some("snake") => snake::run(),
         Some("tile") => {
             let sub_m = app_m.subcommand_matches("tile").unwrap();
-            let rom_path = sub_m.get_one::<String>("rom").unwrap();
+            let rom_path = app_m.get_one::<String>("rom").expect("No ROM provided.");
             let bank = match sub_m.get_one::<String>("bank").unwrap().as_str() {
                 "left" => tile_viewer::Bank::Left,
                 "right" => tile_viewer::Bank::Right,
@@ -60,8 +60,8 @@ fn main() {
             tile_viewer::run(rom_path, bank);
         }
         Some("play") => {
-            let sub_m = app_m.subcommand_matches("play").unwrap();
-            let rom_path = sub_m.get_one::<String>("rom").unwrap();
+            // let _sub_m = app_m.subcommand_matches("play").unwrap();
+            let rom_path = app_m.get_one::<String>("rom").expect("No ROM provided.");
 
             // TODO refactor to a new module (emulate)
             // Set up SDL3 (following the example in the docs)
@@ -121,6 +121,15 @@ fn main() {
 
             cpu.reset();
             cpu.run();
+        }
+        Some("trace") => {
+            let rom_path = app_m.get_one::<String>("rom").expect("No ROM provided.");
+            let sub_m = app_m.subcommand_matches("trace").unwrap();
+            let start = sub_m
+                .get_one::<String>("start")
+                .map(|s| u16::from_str_radix(s, 16))
+                .map(|res| res.expect("Starting address needs to be a 16-bit integer"));
+            trace::run(rom_path, start);
         }
         _ => unreachable!("clap should ensure only valid subcommand is used"),
     }

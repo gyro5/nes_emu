@@ -75,11 +75,11 @@ pub struct NesPPU {
     pub mirroring: Mirroring, // Should be provided by ROM
 
     pub ctrl_reg: ControlRegister, // Control register (0x2000)
-    mask_reg: MaskRegister,    // PPU mask register (0x2001)
-    stat_reg: StatusRegister,  // PPU status register (0x2002)
-    scrl_reg: ScrollRegister,  // PPU scroll register (ox2005)
-    addr_reg: AddressRegister, // PPU address register (0x2006)
-    pub vram: [u8; 2048],      // VRAM, 2 KiB
+    mask_reg: MaskRegister,        // PPU mask register (0x2001)
+    stat_reg: StatusRegister,      // PPU status register (0x2002)
+    scrl_reg: ScrollRegister,      // PPU scroll register (ox2005)
+    addr_reg: AddressRegister,     // PPU address register (0x2006)
+    pub vram: [u8; 2048],          // VRAM, 2 KiB
 
     pub oam_addr: u8,
     pub oam_data: [u8; 256],     // Internal memory for sprite states
