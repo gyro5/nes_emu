@@ -1,7 +1,14 @@
 use clap::{Arg, Command, builder::PossibleValuesParser};
 use sdl3::{event::Event, keyboard::Keycode, pixels::PixelFormat};
 
-use crate::{bus::Bus, cpu::CPU, ppu::NesPPU, render::frame::Frame, rom::Rom};
+use crate::{
+    bus::Bus,
+    cpu::CPU,
+    ppu::NesPPU,
+    render::frame::Frame,
+    rom::Rom,
+    subcommands::{snake, tile_viewer, trace},
+};
 
 pub mod bus;
 pub mod cpu;
@@ -10,9 +17,7 @@ pub mod opcode;
 pub mod ppu;
 pub mod render;
 pub mod rom;
-pub mod snake;
-pub mod tile_viewer;
-pub mod trace;
+pub mod subcommands;
 
 fn main() {
     let app_m = Command::new("nes_emu")
@@ -55,6 +60,7 @@ fn main() {
                 _ => panic!("Should not happen: clap should catch this"),
             };
 
+            // Run the tile viewer
             tile_viewer::run(rom_path, bank);
         }
         Some("play") => {
@@ -112,6 +118,10 @@ fn main() {
                         _ => { /* do nothing */ }
                     }
                 }
+
+                // TODO calibrate this value
+                // will need to fix the speed like the post on nesdev
+                std::thread::sleep(std::time::Duration::new(0, 7000_000));
             });
 
             let mut cpu = CPU::new(bus);
