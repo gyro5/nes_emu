@@ -1,16 +1,20 @@
 use crate::ppu::PPU;
 use crate::{mem::Mem, ppu::NesPPU, rom::Rom};
 
-pub struct Bus {
+pub struct Bus<'a> {
     cpu_vram: [u8; 2048], // 2 KiB of ram
     prg_rom: Vec<u8>,
     ppu: NesPPU,
 
     cycles: usize,
+    gameloop_callback: Box<dyn FnMut(&NesPPU) + 'a>,
 }
 
-impl Bus {
-    pub fn new(rom: Rom) -> Self {
+impl<'a> Bus<'a> {
+    pub fn new<F>(rom: Rom, gameloop_callback: F) -> Self
+    where
+        F: FnMut(&NesPPU) + 'a,
+    {
         let ppu = NesPPU::new(rom.chr_rom, rom.screen_mirroring);
 
         Bus {
@@ -18,6 +22,7 @@ impl Bus {
             prg_rom: rom.prg_rom,
             ppu,
             cycles: 0,
+            gameloop_callback: Box::from(gameloop_callback),
         }
     }
 
@@ -33,7 +38,17 @@ impl Bus {
     /// the correct cycle count to other component like PPU.
     pub fn tick(&mut self, cycles: u8) {
         self.cycles += cycles as usize;
+
+        // Tick the PPU while checking for NMI interrupt
+        let nmi_before = self.ppu.nmi_interrupt;
         self.ppu.tick(cycles * 3);
+        let nmi_after = self.ppu.nmi_interrupt;
+
+        // Call the gameloop callback if NMI was triggered (aka new frame)
+        if nmi_before.is_none() && nmi_after.is_some() {
+            // The callback will do the actual rendering on screen
+            (self.gameloop_callback)(&self.ppu);
+        }
     }
 
     /// Poll the status of PPU NMI interrupt
@@ -64,7 +79,7 @@ const PPU_REGISTERS_MIRROR_END: u16 = 0x3FFF;
 pub const PRG_START: u16 = 0x8000;
 const PRG_END: u16 = 0xFFFF;
 
-impl Mem for Bus {
+impl<'a> Mem for Bus<'a> {
     fn mem_read(&mut self, addr: u16) -> u8 {
         match addr {
             RAM_START..=RAM_MIRROR_END => {

@@ -54,14 +54,14 @@ mod interrupt {
     };
 }
 
-pub struct CPU {
+pub struct CPU<'a> {
     pub register_a: u8,
     pub register_x: u8,
     pub register_y: u8,
     pub status: CpuFlags,
     pub pc: u16, // Program counter
     pub sp: u8,  // Stack pointer
-    bus: Bus,
+    bus: Bus<'a>,
 }
 
 // NES 6502 CPU uses stack from 0x1FF to 0x100, but the initial sp is 0xFD
@@ -70,7 +70,7 @@ pub struct CPU {
 const STACK_RESET: u8 = 0xFD;
 const STACK_BASE: u16 = 0x100;
 
-impl Mem for CPU {
+impl<'a> Mem for CPU<'a> {
     fn mem_read(&mut self, addr: u16) -> u8 {
         self.bus.mem_read(addr)
     }
@@ -80,8 +80,8 @@ impl Mem for CPU {
     }
 }
 
-impl CPU {
-    pub fn new(bus: Bus) -> Self {
+impl<'a> CPU<'a> {
+    pub fn new(bus: Bus<'a>) -> Self {
         CPU {
             register_a: 0,
             register_x: 0,
@@ -305,7 +305,7 @@ impl CPU {
 
         // Advance the bus tick
         self.bus.tick(interrupt.cpu_cycles);
-        
+
         // Jump to the interrupt handling routine
         self.pc = self.mem_read_u16(interrupt.vector_address);
     }
@@ -824,7 +824,10 @@ mod test {
 
     #[test]
     fn test_0xa9_lda_immediate_load_data() {
-        let mut cpu = CPU::new(Bus::new(rom::test::create_test_rom(vec![0xa9, 0x05, 0x00])));
+        let mut cpu = CPU::new(Bus::new(
+            rom::test::create_test_rom(vec![0xa9, 0x05, 0x00]),
+            |_| {},
+        ));
         cpu.run();
         assert_eq!(cpu.register_a, 0x05);
         assert!(cpu.status.bits() & 0b0000_0010 == 0b00);
@@ -833,14 +836,20 @@ mod test {
 
     #[test]
     fn test_0xa9_lda_zero_flag() {
-        let mut cpu = CPU::new(Bus::new(rom::test::create_test_rom(vec![0xa9, 0x00, 0x00])));
+        let mut cpu = CPU::new(Bus::new(
+            rom::test::create_test_rom(vec![0xa9, 0x00, 0x00]),
+            |_| {},
+        ));
         cpu.run();
         assert!(cpu.status.bits() & 0b0000_0010 == 0b10);
     }
 
     #[test]
     fn test_lda_from_memory() {
-        let mut cpu = CPU::new(Bus::new(rom::test::create_test_rom(vec![0xa5, 0x10, 0x00])));
+        let mut cpu = CPU::new(Bus::new(
+            rom::test::create_test_rom(vec![0xa5, 0x10, 0x00]),
+            |_| {},
+        ));
         cpu.mem_write(0x10, 0x55);
         cpu.run();
         assert_eq!(cpu.register_a, 0x55);
@@ -848,9 +857,10 @@ mod test {
 
     #[test]
     fn test_0xaa_tax_move_a_to_x() {
-        let mut cpu = CPU::new(Bus::new(rom::test::create_test_rom(vec![
-            0xa9, 0x12, 0xaa, 0x00,
-        ])));
+        let mut cpu = CPU::new(Bus::new(
+            rom::test::create_test_rom(vec![0xa9, 0x12, 0xaa, 0x00]),
+            |_| {},
+        ));
         cpu.run();
         assert_eq!(cpu.register_x, 0x12)
     }
@@ -861,18 +871,20 @@ mod test {
         // TAX
         // INX
         // BRK
-        let mut cpu = CPU::new(Bus::new(rom::test::create_test_rom(vec![
-            0xa9, 0xc0, 0xaa, 0xe8, 0x00,
-        ])));
+        let mut cpu = CPU::new(Bus::new(
+            rom::test::create_test_rom(vec![0xa9, 0xc0, 0xaa, 0xe8, 0x00]),
+            |_| {},
+        ));
         cpu.run();
         assert_eq!(cpu.register_x, 0xc1)
     }
 
     #[test]
     fn test_inx_overflow() {
-        let mut cpu = CPU::new(Bus::new(rom::test::create_test_rom(vec![
-            0xa9, 0xff, 0xaa, 0xe8, 0xe8, 0x00,
-        ])));
+        let mut cpu = CPU::new(Bus::new(
+            rom::test::create_test_rom(vec![0xa9, 0xff, 0xaa, 0xe8, 0xe8, 0x00]),
+            |_| {},
+        ));
         cpu.run();
         assert_eq!(cpu.register_x, 1)
     }

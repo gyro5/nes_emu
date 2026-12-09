@@ -45,7 +45,8 @@ fn show_tile_bank(chr_rom: &Vec<u8>, bank: Bank) -> Frame {
         }
 
         // The 16 bytes representing a tile
-        let tile = &chr_rom[(bank_base + tile_n * 16)..=(bank_base + tile_n * 16 + 15)];
+        let tile_base = bank_base + tile_n * 16;
+        let tile = &chr_rom[tile_base..=(tile_base + 15)];
 
         // See explanation above for how tile works
         // For each of the 8 rows in the tile

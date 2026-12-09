@@ -7,6 +7,7 @@ pub mod mem;
 pub mod opcode;
 pub mod pallette;
 pub mod ppu;
+pub mod render;
 pub mod rom;
 pub mod snake;
 pub mod tile_viewer;

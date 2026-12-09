@@ -74,7 +74,7 @@ pub struct NesPPU {
     pub chr_rom: Vec<u8>,     // Graphic data from ROM
     pub mirroring: Mirroring, // Should be provided by ROM
 
-    ctrl_reg: ControlRegister, // Control register (0x2000)
+    pub ctrl_reg: ControlRegister, // Control register (0x2000)
     mask_reg: MaskRegister,    // PPU mask register (0x2001)
     stat_reg: StatusRegister,  // PPU status register (0x2002)
     scrl_reg: ScrollRegister,  // PPU scroll register (ox2005)
@@ -179,7 +179,8 @@ impl NesPPU {
         }
     }
 
-    /// Keep track of the PPU cycles and calculate which scanline should be drawn.
+    /// Keep track of the PPU cycles and calculate which scanline should be drawn
+    /// by saving in the PPU struct. Once the current frame is done, trigger NMI.
     /// Return true if a new frame will be rendered the next time the PPU run,
     /// return false if the PPU is still drawing the current frame.
     pub fn tick(&mut self, cycles: u8) -> bool {
