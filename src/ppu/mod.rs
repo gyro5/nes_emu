@@ -282,6 +282,8 @@ impl PPU for NesPPU {
 
             _ => panic!("unexpected access to mirrored space {address}"),
         }
+
+        self.increment_vram_addr();
     }
 
     /// Write a value to the Address register of the PPU

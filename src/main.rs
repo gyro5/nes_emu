@@ -104,7 +104,6 @@ fn main() {
                 canvas.copy(&texture, None, None).unwrap();
 
                 canvas.present();
-                std::thread::sleep(std::time::Duration::new(0, 70_000));
                 for event in event_pump.poll_iter() {
                     match event {
                         Event::Quit { .. }
