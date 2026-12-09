@@ -145,7 +145,7 @@ impl<'a> Mem for Bus<'a> {
             }
 
             0x2000 => {
-                self.ppu.write_to_ppu_ctrl_reg(data);
+                self.ppu.write_to_ctrl(data);
             }
 
             0x2001 => {
@@ -165,7 +165,7 @@ impl<'a> Mem for Bus<'a> {
             }
 
             0x2006 => {
-                self.ppu.write_to_ppu_addr_reg(data);
+                self.ppu.write_to_ppu_addr(data);
             }
 
             0x2007 => {

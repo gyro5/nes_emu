@@ -57,14 +57,14 @@ Control register (0x2000).
 */
 
 pub trait PPU {
-    fn write_to_ppu_ctrl_reg(&mut self, value: u8);
+    fn write_to_ctrl(&mut self, value: u8);
     fn write_to_mask(&mut self, value: u8);
     fn read_status(&mut self) -> u8;
     fn write_to_oam_addr(&mut self, value: u8);
     fn write_to_oam_data(&mut self, value: u8);
     fn read_oam_data(&self) -> u8;
     fn write_to_scroll(&mut self, value: u8);
-    fn write_to_ppu_addr_reg(&mut self, value: u8);
+    fn write_to_ppu_addr(&mut self, value: u8);
     fn write_to_data(&mut self, value: u8);
     fn read_data(&mut self) -> u8;
     fn write_oam_dma(&mut self, values: &[u8; 256]);
@@ -285,12 +285,12 @@ impl PPU for NesPPU {
     }
 
     /// Write a value to the Address register of the PPU
-    fn write_to_ppu_addr_reg(&mut self, value: u8) {
+    fn write_to_ppu_addr(&mut self, value: u8) {
         self.addr_reg.update(value);
     }
 
     /// Write a value to the Control register of the PPU
-    fn write_to_ppu_ctrl_reg(&mut self, value: u8) {
+    fn write_to_ctrl(&mut self, value: u8) {
         let prev_nmi_status = self.ctrl_reg.generate_vblank_nmi();
         self.ctrl_reg.update(value);
 
@@ -359,8 +359,8 @@ pub mod test {
     #[test]
     fn test_ppu_vram_writes() {
         let mut ppu = NesPPU::new_empty_rom();
-        ppu.write_to_ppu_addr_reg(0x23);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x23);
+        ppu.write_to_ppu_addr(0x05);
         ppu.write_to_data(0x66);
 
         assert_eq!(ppu.vram[0x0305], 0x66);
@@ -369,11 +369,11 @@ pub mod test {
     #[test]
     fn test_ppu_vram_reads() {
         let mut ppu = NesPPU::new_empty_rom();
-        ppu.write_to_ppu_ctrl_reg(0);
+        ppu.write_to_ctrl(0);
         ppu.vram[0x0305] = 0x66;
 
-        ppu.write_to_ppu_addr_reg(0x23);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x23);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.read_data(); //load_into_buffer
         assert_eq!(ppu.addr_reg.get(), 0x2306);
@@ -383,12 +383,12 @@ pub mod test {
     #[test]
     fn test_ppu_vram_reads_cross_page() {
         let mut ppu = NesPPU::new_empty_rom();
-        ppu.write_to_ppu_ctrl_reg(0);
+        ppu.write_to_ctrl(0);
         ppu.vram[0x01ff] = 0x66;
         ppu.vram[0x0200] = 0x77;
 
-        ppu.write_to_ppu_addr_reg(0x21);
-        ppu.write_to_ppu_addr_reg(0xff);
+        ppu.write_to_ppu_addr(0x21);
+        ppu.write_to_ppu_addr(0xff);
 
         ppu.read_data(); //load_into_buffer
         assert_eq!(ppu.read_data(), 0x66);
@@ -398,13 +398,13 @@ pub mod test {
     #[test]
     fn test_ppu_vram_reads_step_32() {
         let mut ppu = NesPPU::new_empty_rom();
-        ppu.write_to_ppu_ctrl_reg(0b100);
+        ppu.write_to_ctrl(0b100);
         ppu.vram[0x01ff] = 0x66;
         ppu.vram[0x01ff + 32] = 0x77;
         ppu.vram[0x01ff + 64] = 0x88;
 
-        ppu.write_to_ppu_addr_reg(0x21);
-        ppu.write_to_ppu_addr_reg(0xff);
+        ppu.write_to_ppu_addr(0x21);
+        ppu.write_to_ppu_addr(0xff);
 
         ppu.read_data(); //load_into_buffer
         assert_eq!(ppu.read_data(), 0x66);
@@ -418,24 +418,24 @@ pub mod test {
     #[test]
     fn test_vram_horizontal_mirror() {
         let mut ppu = NesPPU::new_empty_rom();
-        ppu.write_to_ppu_addr_reg(0x24);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x24);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.write_to_data(0x66); //write to a
 
-        ppu.write_to_ppu_addr_reg(0x28);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x28);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.write_to_data(0x77); //write to B
 
-        ppu.write_to_ppu_addr_reg(0x20);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x20);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.read_data(); //load into buffer
         assert_eq!(ppu.read_data(), 0x66); //read from A
 
-        ppu.write_to_ppu_addr_reg(0x2C);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x2C);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.read_data(); //load into buffer
         assert_eq!(ppu.read_data(), 0x77); //read from b
@@ -448,24 +448,24 @@ pub mod test {
     fn test_vram_vertical_mirror() {
         let mut ppu = NesPPU::new(vec![0; 2048], Mirroring::Vertical);
 
-        ppu.write_to_ppu_addr_reg(0x20);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x20);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.write_to_data(0x66); //write to A
 
-        ppu.write_to_ppu_addr_reg(0x2C);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x2C);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.write_to_data(0x77); //write to b
 
-        ppu.write_to_ppu_addr_reg(0x28);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x28);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.read_data(); //load into buffer
         assert_eq!(ppu.read_data(), 0x66); //read from a
 
-        ppu.write_to_ppu_addr_reg(0x24);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x24);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.read_data(); //load into buffer
         assert_eq!(ppu.read_data(), 0x77); //read from B
@@ -476,17 +476,17 @@ pub mod test {
         let mut ppu = NesPPU::new_empty_rom();
         ppu.vram[0x0305] = 0x66;
 
-        ppu.write_to_ppu_addr_reg(0x21);
-        ppu.write_to_ppu_addr_reg(0x23);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x21);
+        ppu.write_to_ppu_addr(0x23);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.read_data(); //load_into_buffer
         assert_ne!(ppu.read_data(), 0x66);
 
         ppu.read_status();
 
-        ppu.write_to_ppu_addr_reg(0x23);
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x23);
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.read_data(); //load_into_buffer
         assert_eq!(ppu.read_data(), 0x66);
@@ -495,11 +495,11 @@ pub mod test {
     #[test]
     fn test_ppu_vram_mirroring() {
         let mut ppu = NesPPU::new_empty_rom();
-        ppu.write_to_ppu_ctrl_reg(0);
+        ppu.write_to_ctrl(0);
         ppu.vram[0x0305] = 0x66;
 
-        ppu.write_to_ppu_addr_reg(0x63); //0x6305 -> 0x2305
-        ppu.write_to_ppu_addr_reg(0x05);
+        ppu.write_to_ppu_addr(0x63); //0x6305 -> 0x2305
+        ppu.write_to_ppu_addr(0x05);
 
         ppu.read_data(); //load into_buffer
         assert_eq!(ppu.read_data(), 0x66);

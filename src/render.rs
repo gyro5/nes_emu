@@ -14,7 +14,6 @@ pub fn render(ppu: &NesPPU, frame: &mut Frame) {
         // The screen is 32x30 tiles
         let tile_x = i % 32;
         let tile_y = i / 32;
-        println!("{tile_x}, {tile_y}: {tile_n}");
 
         // TODO refactor later (maybe to a separate func?)
         for y in 0..=7 {
@@ -36,8 +35,5 @@ pub fn render(ppu: &NesPPU, frame: &mut Frame) {
                 frame.set_pixel(tile_x * 8 + x, tile_y * 8 + y, rgb)
             }
         }
-
-        println!("{:?}", &ppu.vram[0..0x3c0]);
-        // panic!();
     }
 }
