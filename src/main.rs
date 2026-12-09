@@ -1,14 +1,12 @@
 use clap::{Arg, Command, builder::PossibleValuesParser};
 use sdl3::{event::Event, keyboard::Keycode, pixels::PixelFormat};
 
-use crate::{bus::Bus, cpu::CPU, frame::Frame, ppu::NesPPU, rom::Rom};
+use crate::{bus::Bus, cpu::CPU, ppu::NesPPU, render::frame::Frame, rom::Rom};
 
 pub mod bus;
 pub mod cpu;
-pub mod frame;
 pub mod mem;
 pub mod opcode;
-pub mod pallette;
 pub mod ppu;
 pub mod render;
 pub mod rom;
