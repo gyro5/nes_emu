@@ -37,16 +37,18 @@ pub fn render(ppu: &NesPPU, frame: &mut Frame) {
         let tile_y = i / 32;
 
         // Get the palette and color set
-        let palette = bg_pallette(ppu, tile_x, tile_y);
-        let colors = [
-            palette::SYSTEM_PALLETE[ppu.palette_table[0] as usize],
-            palette::SYSTEM_PALLETE[palette[1] as usize],
-            palette::SYSTEM_PALLETE[palette[2] as usize],
-            palette::SYSTEM_PALLETE[palette[3] as usize],
-        ];
+        let palette = ppu.background_palette(tile_x, tile_y);
 
         // Render the tile (`* 8` because each tile is 8x8 pixels and we need pixel coordinates)
-        render_one_tile(&ppu.chr_rom, frame, tile_x * 8, tile_y * 8, tile_n, bank, &colors);
+        render_one_tile(
+            &ppu.chr_rom,
+            frame,
+            tile_x * 8,
+            tile_y * 8,
+            tile_n,
+            bank,
+            &palette,
+        );
     }
 }
 
@@ -74,6 +76,8 @@ the first bit of byte 8 (higher byte = high bit).
 /// - `tile_n`: The index of the tile pattern from CHR ROM bank
 /// - `bank`: The base address of the CHR ROM bank to calculate the tile pattern
 /// address in the CHR ROM
+/// - `color_indices`: An array of 4 indices for 4 colors in the system palette, to be
+/// used for rendering the current tile
 pub fn render_one_tile(
     chr_rom: &Vec<u8>,
     frame: &mut Frame,
@@ -81,7 +85,7 @@ pub fn render_one_tile(
     tile_y: usize,
     tile_n: u16,
     bank: u16,
-    colors: &[(u8, u8, u8); 4],
+    color_indices: &[u8; 4],
 ) {
     // Get the tile pattern for the current tile
     let tile_base = (bank + tile_n * 16) as usize;
@@ -102,28 +106,11 @@ pub fn render_one_tile(
 
             // Calculate pixel coordinates from tile coordinates
             // Due to the way it is constructed, value can only be 0 -> 3.
-            frame.set_pixel(tile_x + x, tile_y + y, colors[value as usize]);
+            frame.set_pixel(
+                tile_x + x,
+                tile_y + y,
+                palette::SYSTEM_PALLETE[color_indices[value as usize] as usize],
+            );
         }
     }
-}
-
-fn bg_pallette(ppu: &NesPPU, tile_column: usize, tile_row: usize) -> [u8; 4] {
-    let attr_table_idx = tile_row / 4 * 8 + tile_column / 4;
-    let attr_byte = ppu.vram[0x3c0 + attr_table_idx]; // note: still using hardcoded first nametable
-
-    let pallet_idx = match (tile_column % 4 / 2, tile_row % 4 / 2) {
-        (0, 0) => attr_byte & 0b11,
-        (1, 0) => (attr_byte >> 2) & 0b11,
-        (0, 1) => (attr_byte >> 4) & 0b11,
-        (1, 1) => (attr_byte >> 6) & 0b11,
-        (_, _) => panic!("should not happen"),
-    };
-
-    let pallete_start: usize = 1 + (pallet_idx as usize) * 4;
-    [
-        ppu.palette_table[0],
-        ppu.palette_table[pallete_start],
-        ppu.palette_table[pallete_start + 1],
-        ppu.palette_table[pallete_start + 2],
-    ]
 }

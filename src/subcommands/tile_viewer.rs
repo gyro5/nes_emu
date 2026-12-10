@@ -1,7 +1,7 @@
 use sdl3::{event::Event, keyboard::Keycode, pixels::PixelFormat, render};
 
 use crate::rom::Rom;
-use crate::{render::frame::Frame, render::palette};
+use crate::{render::frame::Frame};
 
 pub enum Bank {
     Left,
@@ -19,12 +19,7 @@ fn show_tile_bank(chr_rom: &Vec<u8>, bank: Bank) -> Frame {
     let mut tile_x = 0;
     let bank_base = bank_idx * 0x1000;
 
-    let colors = [
-        palette::SYSTEM_PALLETE[0x01],
-        palette::SYSTEM_PALLETE[0x23],
-        palette::SYSTEM_PALLETE[0x27],
-        palette::SYSTEM_PALLETE[0x30],
-    ];
+    let colors = [0x01, 0x23, 0x27, 0x30];
 
     for tile_n in 0..255 {
         // 20 tiles per row

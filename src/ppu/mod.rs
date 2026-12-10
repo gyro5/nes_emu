@@ -183,7 +183,7 @@ impl NesPPU {
     /// by saving in the PPU struct. Once the current frame is done, trigger NMI.
     /// Return true if a new frame will be rendered the next time the PPU run,
     /// return false if the PPU is still drawing the current frame.
-    /// 
+    ///
     /// Note: the whole point of this function is to keep track of when the frame is
     /// done being prepared by the CPU in the VRAM, and then it will allow the PPU
     /// to trigger NMI. Triggered NMI will cause the tick() function of bus to
@@ -221,6 +221,60 @@ impl NesPPU {
         }
 
         return false;
+    }
+
+    /// Return the 4 colors used for a tile, given its x and y coordinates on a 32x30-tile
+    /// screen. Each color is returned as an index to the system color table (`palette.rs`).
+    ///
+    /// NES uses internal PPU memory to store 8 palette tables (4 for background, 4 for sprite).
+    /// Each palette table has 3 colors (for 0b01 to 0b11), 0b00 uses universal background color
+    /// at 0x3F00 for background and transparent for sprite.
+    ///
+    /// Each tile on the screen is drawn using 1 palette table. For background tiles, the last 64
+    /// bytes of each nametable/frame (called attribute table) are used to assign palette to tiles.
+    ///
+    /// In particular:
+    /// - A byte in the attr table controls the palettes for a block of 4x4 tiles.
+    /// - Each group of 2 bits in that byte specifies the palette for a quarter corner (2x2 tile).
+    ///   For example:
+    ///   ```
+    ///   0bXXYYZZWW (4 pairs of bit) -> [W][W] | [Z][Z]
+    ///                                  [W][W] | [Z][Z]
+    ///                                  -------+-------
+    ///                                  [Y][Y] | [X][X]
+    ///                                  [Y][Y] | [X][X]
+    /// ```
+    ///
+    /// 64 attr bytes -> 8x8 bytes * 4x4 tiles per byte => 32x32 tiles (2 extra row as 32x30 tiles
+    /// on screen only).
+    pub fn background_palette(&self, tile_x: usize, tile_y: usize) -> [u8; 4] {
+        // Coordinates of the attr byte in the 8x8 mapping as described above.
+        let attr_x = tile_x / 4;
+        let attr_y = tile_y / 4;
+
+        // Calculate 1D index from 2D indices and get the actual attr byte
+        let attr_table_idx = attr_y * 8 + attr_x;
+        let attr_byte = self.vram[0x3c0 + attr_table_idx]; // TODO: still using hardcoded first nametable
+
+        // Calculate which of the 4 quarters (X, Y, Z, W as shown above) the tile belongs to
+        // and get the corresponding palette table index.
+        // `% 4` to get the coordinates of the tile within the 4x4 tile block.
+        // `/ 2` to get the quarter that the tile belongs to.
+        let pallet_idx = match (tile_x % 4 / 2, tile_y % 4 / 2) {
+            (0, 0) => attr_byte & 0b11,        // W
+            (1, 0) => (attr_byte >> 2) & 0b11, // Z
+            (0, 1) => (attr_byte >> 4) & 0b11, // Y
+            (1, 1) => (attr_byte >> 6) & 0b11, // X
+            (_, _) => panic!("should not happen"),
+        };
+
+        let pallete_start = 1 + (pallet_idx as usize) * 4;
+        [
+            self.palette_table[0], // Default background color
+            self.palette_table[pallete_start],
+            self.palette_table[pallete_start + 1],
+            self.palette_table[pallete_start + 2],
+        ]
     }
 }
 
