@@ -62,4 +62,12 @@ impl ControlRegister {
             0x0000
         }
     }
+
+    pub fn get_sprite_bank_base_addr(&self) -> u16 {
+        if self.contains(ControlRegister::SPRITE_PATTERN_ADDR) {
+            0x1000
+        } else {
+            0x0000
+        }
+    }
 }

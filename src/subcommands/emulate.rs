@@ -62,7 +62,7 @@ pub fn run(rom_path: &str) {
 
         // TODO calibrate this value
         // will need to fix the speed like the post on nesdev
-        std::thread::sleep(std::time::Duration::new(0, 7000_000));
+        // std::thread::sleep(std::time::Duration::new(0, 2000_000));
     });
 
     let mut cpu = CPU::new(bus);

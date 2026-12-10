@@ -243,8 +243,16 @@ impl NesPPU {
     ///                                  -------+-------
     ///                                  [Y][Y] | [X][X]
     ///                                  [Y][Y] | [X][X]
-    /// ```
-    ///
+    ///   ```
+    /// 
+    /// - Each 2 bit is an index (from 0 to 3) into an array of 4 background palettes.
+    /// Each background palette is a group of 4 colors, but the first one is unused
+    /// (the default background color is used instead).
+    /// 
+    /// See: https://www.nesdev.org/wiki/PPU_palettes#Palette_RAM. (As we can see in
+    /// this link, there are 13 usable background colors and 12 usable sprite colors,
+    /// for a total of 25 colors on the screen).
+    /// 
     /// 64 attr bytes -> 8x8 bytes * 4x4 tiles per byte => 32x32 tiles (2 extra row as 32x30 tiles
     /// on screen only).
     pub fn background_palette(&self, tile_x: usize, tile_y: usize) -> [u8; 4] {
@@ -268,12 +276,27 @@ impl NesPPU {
             (_, _) => panic!("should not happen"),
         };
 
-        let pallete_start = 1 + (pallet_idx as usize) * 4;
+        // See: https://www.nesdev.org/wiki/PPU_palettes#Palette_RAM
+        let pallete_start = pallet_idx as usize * 4;
         [
             self.palette_table[0], // Default background color
-            self.palette_table[pallete_start],
             self.palette_table[pallete_start + 1],
             self.palette_table[pallete_start + 2],
+            self.palette_table[pallete_start + 3],
+        ]
+    }
+
+    /// Return the 4 colors used for a sprite tile, given the palette index in the palette
+    /// table. Each color is returned as an index to the system color table (`palette.rs`).
+    pub fn sprite_palette(&self, pallete_idx: u8) -> [u8; 4] {
+        // See: https://www.nesdev.org/wiki/PPU_palettes#Palette_RAM
+        // Because Sprite pallete starts at 0x3F10
+        let start = 0x10 + (pallete_idx * 4) as usize;
+        [
+            0, // Will not be used
+            self.palette_table[start + 1],
+            self.palette_table[start + 2],
+            self.palette_table[start + 3],
         ]
     }
 }
@@ -405,7 +428,8 @@ impl PPU for NesPPU {
     }
 
     /// Perform a DMA write to OAM buffer, starting from address in
-    /// the OAM address register (ie. write 256 bytes to OAM buffer directly)
+    /// the OAM address register (ie. write 256 bytes to OAM buffer directly).
+    /// This is for the CPU to do bulk update for the OAM table.
     fn write_oam_dma(&mut self, values: &[u8; 256]) {
         for &byte in values.iter() {
             self.oam_data[self.oam_addr as usize] = byte;
