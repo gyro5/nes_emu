@@ -1,3 +1,4 @@
+use crate::joypad::Joypad;
 use crate::ppu::PPU;
 use crate::{mem::Mem, ppu::NesPPU, rom::Rom};
 
@@ -32,15 +33,16 @@ pub struct Bus<'a> {
     cpu_vram: [u8; 2048], // 2 KiB of ram
     prg_rom: Vec<u8>,
     ppu: NesPPU,
+    joypad1: Joypad,
 
     cycles: usize,
-    gameloop_callback: Box<dyn FnMut(&NesPPU) + 'a>,
+    gameloop_callback: Box<dyn FnMut(&NesPPU, &mut Joypad) + 'a>,
 }
 
 impl<'a> Bus<'a> {
     pub fn new<F>(rom: Rom, gameloop_callback: F) -> Self
     where
-        F: FnMut(&NesPPU) + 'a,
+        F: FnMut(&NesPPU, &mut Joypad) + 'a,
     {
         let ppu = NesPPU::new(rom.chr_rom, rom.screen_mirroring);
 
@@ -48,6 +50,7 @@ impl<'a> Bus<'a> {
             cpu_vram: [0; 2048],
             prg_rom: rom.prg_rom,
             ppu,
+            joypad1: Joypad::new(),
             cycles: 0,
             gameloop_callback: Box::from(gameloop_callback),
         }
@@ -70,7 +73,7 @@ impl<'a> Bus<'a> {
         // Call the gameloop callback if NMI was triggered (aka new frame)
         if self.ppu.tick(cycles * 3) {
             // The callback will do the actual rendering on screen
-            (self.gameloop_callback)(&self.ppu);
+            (self.gameloop_callback)(&self.ppu, &mut self.joypad1);
         }
     }
 
@@ -122,6 +125,12 @@ impl<'a> Mem for Bus<'a> {
                 let mirror_down_addr = addr & 0b00100000_00000111;
                 self.mem_read(mirror_down_addr)
             }
+
+            0x4016 => {
+                self.joypad1.read()
+            }
+
+            // TODO add another joypad
 
             PRG_START..=PRG_END => self.read_prg_byte(addr - PRG_START),
 
@@ -185,6 +194,10 @@ impl<'a> Mem for Bus<'a> {
                 // todo: handle this eventually
                 // let add_cycles: u16 = if self.cycles % 2 == 1 { 514 } else { 513 };
                 // self.tick(add_cycles); //todo this will cause weird effects as PPU will have 513/514 * 3 ticks
+            }
+
+            0x4016 => {
+                self.joypad1.write(data);
             }
 
             0x2008..=PPU_REGISTERS_MIRROR_END => {

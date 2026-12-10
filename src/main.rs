@@ -4,6 +4,7 @@ use crate::subcommands::{emulate, snake, tile_viewer, trace};
 
 pub mod bus;
 pub mod cpu;
+pub mod joypad;
 pub mod mem;
 pub mod opcode;
 pub mod ppu;

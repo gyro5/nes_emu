@@ -1,9 +1,11 @@
+use std::collections::HashMap;
+
 use sdl3::{event::Event, keyboard::Keycode, pixels::PixelFormat};
 
 use crate::{
     bus::Bus,
     cpu::CPU,
-    ppu::NesPPU,
+    joypad,
     render::{self, frame::Frame},
     rom::Rom,
 };
@@ -41,21 +43,55 @@ pub fn run(rom_path: &str) {
 
     let mut frame = Frame::new();
 
+    // TODO refactor to a module (maybe in this same file)
+    let mut key_map = HashMap::new();
+    key_map.insert(Keycode::Down, joypad::JoypadButton::DOWN);
+    key_map.insert(Keycode::Up, joypad::JoypadButton::UP);
+    key_map.insert(Keycode::Right, joypad::JoypadButton::RIGHT);
+    key_map.insert(Keycode::Left, joypad::JoypadButton::LEFT);
+    key_map.insert(Keycode::Space, joypad::JoypadButton::SELECT);
+    key_map.insert(Keycode::Return, joypad::JoypadButton::START);
+    key_map.insert(Keycode::A, joypad::JoypadButton::BUTTON_A);
+    key_map.insert(Keycode::S, joypad::JoypadButton::BUTTON_B);
+
     // the game cycle
-    let bus = Bus::new(rom, move |ppu: &NesPPU| {
+    let bus = Bus::new(rom, move |ppu, joypad| {
         render::render(ppu, &mut frame);
         texture.update(None, &frame.data, 256 * 3).unwrap();
 
         canvas.copy(&texture, None, None).unwrap();
 
         canvas.present();
+
+        // Handle user input
         for event in event_pump.poll_iter() {
             match event {
+                // Quit event
                 Event::Quit { .. }
                 | Event::KeyDown {
                     keycode: Some(Keycode::Escape),
                     ..
                 } => std::process::exit(0),
+
+                Event::KeyDown {
+                    keycode: Some(keycode),
+                    ..
+                } => {
+                    if let Some(button) = key_map.get(&keycode) {
+                        println!("{:?} pressed", button);
+                        joypad.set_button_pressed_status(*button, true);
+                    }
+                }
+
+                Event::KeyUp {
+                    keycode: Some(keycode),
+                    ..
+                } => {
+                    if let Some(button) = key_map.get(&keycode) {
+                        joypad.set_button_pressed_status(*button, false);
+                    }
+                }
+
                 _ => { /* do nothing */ }
             }
         }
