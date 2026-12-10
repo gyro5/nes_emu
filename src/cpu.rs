@@ -782,7 +782,7 @@ impl<'a> CPU<'a> {
 
                 _ => {
                     println!("{:02X}", code);
-                    todo!()
+                    todo!() // TODO unofficial opcode
                 }
             }
 

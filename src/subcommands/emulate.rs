@@ -78,7 +78,6 @@ pub fn run(rom_path: &str) {
                     ..
                 } => {
                     if let Some(button) = key_map.get(&keycode) {
-                        println!("{:?} pressed", button);
                         joypad.set_button_pressed_status(*button, true);
                     }
                 }

@@ -14,6 +14,7 @@ pub mod subcommands;
 
 fn main() {
     // Define the arguments and subcommands
+    // TODO refactor subcommand to the owning module
     let app_m = Command::new("nes_emu")
         .arg_required_else_help(true)
         .version("0.1.0")
