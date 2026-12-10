@@ -183,6 +183,12 @@ impl NesPPU {
     /// by saving in the PPU struct. Once the current frame is done, trigger NMI.
     /// Return true if a new frame will be rendered the next time the PPU run,
     /// return false if the PPU is still drawing the current frame.
+    /// 
+    /// Note: the whole point of this function is to keep track of when the frame is
+    /// done being prepared by the CPU in the VRAM, and then it will allow the PPU
+    /// to trigger NMI. Triggered NMI will cause the tick() function of bus to
+    /// actually call the gameloop_callback() function, which will handle graphics
+    /// and user control.
     pub fn tick(&mut self, cycles: u8) -> bool {
         // Advance PPU cycle
         self.cycles += cycles as usize;
