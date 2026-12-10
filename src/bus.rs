@@ -67,12 +67,8 @@ impl<'a> Bus<'a> {
         self.cycles += cycles as usize;
 
         // Tick the PPU while checking for NMI interrupt
-        let nmi_before = self.ppu.nmi_interrupt;
-        self.ppu.tick(cycles * 3);
-        let nmi_after = self.ppu.nmi_interrupt;
-
         // Call the gameloop callback if NMI was triggered (aka new frame)
-        if nmi_before.is_none() && nmi_after.is_some() {
+        if self.ppu.tick(cycles * 3) {
             // The callback will do the actual rendering on screen
             (self.gameloop_callback)(&self.ppu);
         }
@@ -170,6 +166,25 @@ impl<'a> Mem for Bus<'a> {
 
             0x2007 => {
                 self.ppu.write_to_data(data);
+            }
+
+            // https://www.nesdev.org/wiki/PPU_programmer_reference#OAMDMA_-_Sprite_DMA_($4014_write)
+            0x4014 => {
+                let mut buffer = [0_u8; 256];
+
+                // Copy from the CPU memory into a buffer
+                let hi = (data as u16) << 8;
+                for i in 0..256_u16 {
+                    buffer[i as usize] = self.mem_read(hi + i);
+                }
+
+                // Copy from the buffer to PPU
+                self.ppu.write_oam_dma(&buffer);
+
+                // From the textbook:
+                // todo: handle this eventually
+                // let add_cycles: u16 = if self.cycles % 2 == 1 { 514 } else { 513 };
+                // self.tick(add_cycles); //todo this will cause weird effects as PPU will have 513/514 * 3 ticks
             }
 
             0x2008..=PPU_REGISTERS_MIRROR_END => {
