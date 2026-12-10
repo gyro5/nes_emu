@@ -1,25 +1,7 @@
 use sdl3::{event::Event, keyboard::Keycode, pixels::PixelFormat, render};
 
 use crate::rom::Rom;
-use crate::{render::frame::Frame, render::pallette};
-
-/*
-8 KiB in [0x0000..0x2000] on PPU is for CHR ROM, containing tiles that will
-be combined to make background and sprites.
-
-1 tile = 8x8 pixel image, each pixel can have 1 of 4 colors (0b00 -> 0b11).
-For sprite tile, one of the color is transparent (0b00). Each tile is
-8x8x2 = 128 bits => 8 KiB = 512 tiles, divided into 2 banks.
-
-The tile data (contained in CHR ROM) does not contain the actual colors but
-only color indices (0b00 -> 0b11). The actual colors are taken from a
-pallette table.
-
-Each tile is represented in 16 bytes. Each pixel row is encoded using the 2 bytes
-that are 8 bytes apart. For example, 8 pixels on row 1 are encoded in byte 0
-and byte 8; the first pixel of row 1 is encoded in the first bit of byte 0 and
-the first bit of byte 8.
-*/
+use crate::{render::frame::Frame, render::palette};
 
 pub enum Bank {
     Left,
@@ -35,7 +17,14 @@ fn show_tile_bank(chr_rom: &Vec<u8>, bank: Bank) -> Frame {
     let mut frame = Frame::new();
     let mut tile_y = 0;
     let mut tile_x = 0;
-    let bank_base = (bank_idx * 0x1000) as usize;
+    let bank_base = bank_idx * 0x1000;
+
+    let colors = [
+        palette::SYSTEM_PALLETE[0x01],
+        palette::SYSTEM_PALLETE[0x23],
+        palette::SYSTEM_PALLETE[0x27],
+        palette::SYSTEM_PALLETE[0x30],
+    ];
 
     for tile_n in 0..255 {
         // 20 tiles per row
@@ -44,41 +33,16 @@ fn show_tile_bank(chr_rom: &Vec<u8>, bank: Bank) -> Frame {
             tile_x = 0;
         }
 
-        // The 16 bytes representing a tile
-        let tile_base = bank_base + tile_n * 16;
-        let tile = &chr_rom[tile_base..=(tile_base + 15)];
-
-        // See explanation above for how tile works
-        // For each of the 8 rows in the tile
-        for y in 0..=7 {
-            // Get the 2 bytes that represent the row
-            let upper = tile[y];
-            let lower = tile[y + 8];
-
-            // For each pixel in the current row
-            for x in 0..=7 {
-                // In a byte: bit 7, bit 6, ..., bit 0
-                // To pixel: pixel 0, pixel 1, ..., pixel 7
-                let bit_idx = 7 - x;
-                let value = (1 & (upper >> bit_idx)) << 1 | (1 & (lower >> bit_idx));
-
-                // Match the color index with some prechosen colors
-                let rgb = match value {
-                    0 => pallette::SYSTEM_PALLETE[0x01],
-                    1 => pallette::SYSTEM_PALLETE[0x23],
-                    2 => pallette::SYSTEM_PALLETE[0x27],
-                    3 => pallette::SYSTEM_PALLETE[0x30],
-                    _ => panic!("Shouldn't happen: invalid color index"),
-                };
-                frame.set_pixel(tile_x + x, tile_y + y, rgb)
-            }
-        }
+        crate::render::render_one_tile(
+            chr_rom, &mut frame, tile_x, tile_y, tile_n, bank_base, &colors,
+        );
 
         tile_x += 10;
     }
     frame
 }
 
+// TODO add arrow key to switch bank instead of command line
 pub fn run(input_file_path: &str, bank: Bank) {
     // Set up SDL3 (following the example in the docs)
     let sld_context = sdl3::init().unwrap();

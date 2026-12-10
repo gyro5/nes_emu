@@ -55,7 +55,7 @@ impl ControlRegister {
         self.contains(ControlRegister::GENERATE_NMI)
     }
 
-    pub fn get_bank_base_addr(&self) -> u16 {
+    pub fn get_bg_bank_base_addr(&self) -> u16 {
         if self.contains(ControlRegister::BACKROUND_PATTERN_ADDR) {
             0x1000
         } else {
