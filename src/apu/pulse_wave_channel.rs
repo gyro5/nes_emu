@@ -14,6 +14,7 @@ pub struct PulseChannel {
     volume: f32,
     pulse_width: f32,
     timer: u16,
+    phase: f32,
 }
 
 #[derive(Debug)]
@@ -31,15 +32,15 @@ impl PulseChannel {
     pub fn new() -> Self {
         PulseChannel {
             ctrl_bytes: [0; 4],
-            volume: 0.0,
+            volume: 0.1,
             pulse_width: 0.0,
             timer: 0,
+            phase: 0.0,
         }
     }
 
     /// Read a byte from any address of this channel
     pub fn read(&self, byte: PulseChannelByte) -> u8 {
-        println!("CPU read {byte:?}");
         match byte {
             PulseChannelByte::PulseByte1 => self.ctrl_bytes[0],
             PulseChannelByte::PulseByte3 => self.ctrl_bytes[1],
@@ -50,7 +51,6 @@ impl PulseChannel {
 
     /// Update a byte for any address of this channel
     pub fn update(&mut self, byte: PulseChannelByte, data: u8) {
-        println!("CPU write {data} to {byte:?}");
         // TODO ignore envelope and length counter for now.
         // only update pulse width and frequency. Use a fix volume
         match byte {
@@ -95,6 +95,19 @@ impl PulseChannel {
 
     pub fn get_freq(&self) -> f32 {
         // See: https://www.nesdev.org/wiki/APU_Pulse#Sequencer_operation
-        Self::CPU_FREQ / (16.0 * (self.timer as f32 + 1.0))
+        Self::CPU_FREQ / (64.0 * (self.timer as f32 + 1.0))
+    }
+
+    pub fn get_one_sample(&mut self) -> f32 {
+        let res = if self.phase <= self.pulse_width {
+            self.volume
+        }
+        else {
+            -self.volume
+        };
+
+        // TODO fix hard code
+        self.phase = (self.phase + self.get_freq() / 44100.0) % 1.0;
+        res
     }
 }

@@ -199,7 +199,7 @@ impl NesPPU {
             self.cycles -= 341;
             self.scanline += 1;
 
-            // Trigger NMI (Non-Maskable Interrupt) at the 241th scanlien
+            // Trigger NMI (Non-Maskable Interrupt) at the 241th scanline
             if self.scanline == 241 {
                 self.stat_reg.set_vblank_status(true);
                 self.stat_reg.set_sprite_zero_hit(false);

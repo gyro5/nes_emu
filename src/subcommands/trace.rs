@@ -167,7 +167,7 @@ pub fn run(rom_path: &str, start: Option<u16>) {
     let rom = Rom::new(&bytes).unwrap();
 
     // Create the bus and the CPU
-    let bus = Bus::new(rom, |_,_| {});
+    let bus = Bus::new(rom, |_,_,_| {});
     let mut cpu = CPU::new(bus);
 
     // Prepare to run the trace
@@ -191,7 +191,7 @@ mod test {
 
     #[test]
     fn test_format_trace() {
-        let mut bus = Bus::new(dummy_rom(), |_,_| {});
+        let mut bus = Bus::new(dummy_rom(), |_,_,_| {});
         bus.mem_write(100, 0xa2);
         bus.mem_write(101, 0x01);
         bus.mem_write(102, 0xca);
@@ -223,7 +223,7 @@ mod test {
 
     #[test]
     fn test_format_mem_access() {
-        let mut bus = Bus::new(dummy_rom(), |_,_| {});
+        let mut bus = Bus::new(dummy_rom(), |_,_,_| {});
         // ORA ($33), Y
         bus.mem_write(100, 0x11);
         bus.mem_write(101, 0x33);

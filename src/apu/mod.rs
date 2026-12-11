@@ -1,4 +1,7 @@
-use crate::apu::{apu_control_stat_reg::ControlStatRegister, pulse_wave_channel::{PulseChannel, PulseChannelByte}};
+use crate::apu::{
+    apu_control_stat_reg::ControlStatRegister,
+    pulse_wave_channel::{PulseChannel, PulseChannelByte},
+};
 
 pub mod apu_control_stat_reg;
 pub mod pulse_wave_channel;
@@ -20,6 +23,7 @@ register.
 pub struct APU {
     ctrl_reg: ControlStatRegister,
     pulse1: PulseChannel,
+    pulse2: PulseChannel,
 }
 
 impl APU {
@@ -27,6 +31,7 @@ impl APU {
         APU {
             ctrl_reg: ControlStatRegister::new(),
             pulse1: PulseChannel::new(),
+            pulse2: PulseChannel::new(),
         }
     }
 
@@ -48,5 +53,19 @@ impl APU {
     /// Write a byte to the APU pulse wave channel 1 (0x4000-0x4003)
     pub fn write_pulse1(&mut self, byte: PulseChannelByte, data: u8) {
         self.pulse1.update(byte, data);
+    }
+
+    /// Read a byte from the APU pulse wave channel 2 (0x4004-0x4007)
+    pub fn read_pulse2(&self, byte: PulseChannelByte) -> u8 {
+        self.pulse2.read(byte)
+    }
+
+    /// Write a byte to the APU pulse wave channel 2 (0x4004-0x4007)
+    pub fn write_pulse2(&mut self, byte: PulseChannelByte, data: u8) {
+        self.pulse2.update(byte, data);
+    }
+
+    pub fn get_one_sample(&mut self) -> f32 {
+        self.pulse1.get_one_sample() + self.pulse2.get_one_sample()
     }
 }

@@ -39,13 +39,13 @@ pub struct Bus<'a> {
     joypad1: Joypad,
 
     cycles: usize,
-    gameloop_callback: Box<dyn FnMut(&NesPPU, &mut Joypad) + 'a>,
+    gameloop_callback: Box<dyn FnMut(&NesPPU, &mut Joypad, &mut APU) + 'a>,
 }
 
 impl<'a> Bus<'a> {
     pub fn new<F>(rom: Rom, gameloop_callback: F) -> Self
     where
-        F: FnMut(&NesPPU, &mut Joypad) + 'a,
+        F: FnMut(&NesPPU, &mut Joypad, &mut APU) + 'a,
     {
         let ppu = NesPPU::new(rom.chr_rom, rom.screen_mirroring);
 
@@ -73,11 +73,17 @@ impl<'a> Bus<'a> {
     pub fn tick(&mut self, cycles: u8) {
         self.cycles += cycles as usize;
 
+        // TODO tick the APU to make it generate samples into a buffer
+
         // Tick the PPU while checking for NMI interrupt
         // Call the gameloop callback if NMI was triggered (aka new frame)
+        // 
+        // Note: ppu.tick actually returns whether there is a new frame, not
+        // actually checking for NMI interrupt. At this moment, the CPU will
+        // prepare the next frame, so the callback will display the current frame.
         if self.ppu.tick(cycles * 3) {
             // The callback will do the actual rendering on screen
-            (self.gameloop_callback)(&self.ppu, &mut self.joypad1);
+            (self.gameloop_callback)(&self.ppu, &mut self.joypad1, &mut self.apu);
         }
     }
 
@@ -137,6 +143,12 @@ impl<'a> Mem for Bus<'a> {
             0x4002 => self.apu.read_pulse1(PulseChannelByte::PulseByte3),
             0x4003 => self.apu.read_pulse1(PulseChannelByte::PulseByte4),
 
+            // APU pulse wave channel 2
+            0x4004 => self.apu.read_pulse2(PulseChannelByte::PulseByte1),
+            0x4005 => self.apu.read_pulse2(PulseChannelByte::PulseByte2),
+            0x4006 => self.apu.read_pulse2(PulseChannelByte::PulseByte3),
+            0x4007 => self.apu.read_pulse2(PulseChannelByte::PulseByte4),
+
             0x4015 => self.apu.read_ctrl_reg(),
 
             0x4016 => self.joypad1.read(),
@@ -192,6 +204,12 @@ impl<'a> Mem for Bus<'a> {
             0x4001 => self.apu.write_pulse1(PulseChannelByte::PulseByte2, data),
             0x4002 => self.apu.write_pulse1(PulseChannelByte::PulseByte3, data),
             0x4003 => self.apu.write_pulse1(PulseChannelByte::PulseByte4, data),
+
+            // APU pulse wave channel 2
+            0x4004 => self.apu.write_pulse2(PulseChannelByte::PulseByte1, data),
+            0x4005 => self.apu.write_pulse2(PulseChannelByte::PulseByte2, data),
+            0x4006 => self.apu.write_pulse2(PulseChannelByte::PulseByte3, data),
+            0x4007 => self.apu.write_pulse2(PulseChannelByte::PulseByte4, data),
 
             0x4015 => self.apu.write_ctrl_reg(data),
 

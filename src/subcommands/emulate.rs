@@ -1,6 +1,11 @@
 use std::collections::HashMap;
 
-use sdl3::{event::Event, keyboard::Keycode, pixels::PixelFormat};
+use sdl3::{
+    audio::{AudioFormat, AudioSpec},
+    event::Event,
+    keyboard::Keycode,
+    pixels::PixelFormat,
+};
 
 use crate::{
     bus::Bus,
@@ -12,13 +17,10 @@ use crate::{
 
 pub fn run(rom_path: &str) {
     // Set up SDL3 (following the example in the docs)
-    let sld_context = sdl3::init().unwrap();
+    let sdl_context = sdl3::init().unwrap();
 
     // Get the video subsystem to use graphic functionality
-    let video_subsystem = sld_context.video().unwrap();
-
-    // Get an eventpump
-    let mut event_pump = sld_context.event_pump().unwrap();
+    let video_subsystem = sdl_context.video().unwrap();
 
     // Create a window
     let window = video_subsystem
@@ -38,10 +40,11 @@ pub fn run(rom_path: &str) {
     // To fix the texture being blurry
     texture.set_scale_mode(sdl3::render::ScaleMode::Nearest);
 
-    let bytes: Vec<u8> = std::fs::read(rom_path).unwrap();
-    let rom = Rom::new(&bytes).unwrap();
-
+    // Create a frame for holding graphic buffer TODO second nametable?
     let mut frame = Frame::new();
+
+    // Get an eventpump
+    let mut event_pump = sdl_context.event_pump().unwrap();
 
     // TODO refactor to a module (maybe in this same file)
     let mut key_map = HashMap::new();
@@ -54,13 +57,36 @@ pub fn run(rom_path: &str) {
     key_map.insert(Keycode::A, joypad::JoypadButton::BUTTON_A);
     key_map.insert(Keycode::S, joypad::JoypadButton::BUTTON_B);
 
+    let audio_subsytem = sdl_context.audio().unwrap();
+    let source_freq = 44100;
+    let source_spec = AudioSpec {
+        freq: Some(source_freq),
+        channels: Some(1),
+        format: Some(AudioFormat::f32_sys()),
+    };
+    let audio_device = audio_subsytem.open_playback_device(&source_spec).unwrap();
+    let audio_stream = audio_device.open_device_stream(Some(&source_spec)).unwrap();
+    audio_stream.resume().unwrap();
+    let audio_samples_per_sec = 44100 / 60;
+    let mut samples = vec![0.0; audio_samples_per_sec];
+
+    // Read the ROM file into a Rom struct
+    let bytes: Vec<u8> = std::fs::read(rom_path).unwrap();
+    let rom = Rom::new(&bytes).unwrap();
+
     // the game cycle
-    let bus = Bus::new(rom, move |ppu, joypad| {
+    let bus = Bus::new(rom, move |ppu, joypad, apu| {
+        // TODO put audio samples on the audio stream
+        for i in 0..audio_samples_per_sec {
+            samples[i] = apu.get_one_sample();
+        }
+        audio_stream.put_data_f32(&samples).unwrap();
+        audio_stream.flush().unwrap();
+
+        // Render graphics into the frame, then display the frame
         render::render(ppu, &mut frame);
-        texture.update(None, &frame.data, 256 * 3).unwrap();
-
+        texture.update(None, &frame.data, 256 * 3).unwrap(); // TODO fix hardcode
         canvas.copy(&texture, None, None).unwrap();
-
         canvas.present();
 
         // Handle user input
@@ -95,7 +121,7 @@ pub fn run(rom_path: &str) {
             }
         }
 
-        // TODO calibrate this value
+        // TODO calibrate this value (delay enough for 60 fps)
         // will need to fix the speed like the post on nesdev
         std::thread::sleep(std::time::Duration::new(0, 5000_000));
     });

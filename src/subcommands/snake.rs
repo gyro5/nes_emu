@@ -55,7 +55,7 @@ pub fn run() {
     let bytes: Vec<u8> = std::fs::read("nes/snake.nes").unwrap();
     let rom = Rom::new(&bytes).unwrap();
 
-    let mut cpu = CPU::new(Bus::new(rom, |_,_| {}));
+    let mut cpu = CPU::new(Bus::new(rom, |_,_,_| {}));
     cpu.reset();
 
     // Run the game cycle
