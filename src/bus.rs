@@ -1,3 +1,5 @@
+use crate::apu::APU;
+use crate::apu::pulse_wave_channel::PulseChannelByte;
 use crate::joypad::Joypad;
 use crate::ppu::PPU;
 use crate::{mem::Mem, ppu::NesPPU, rom::Rom};
@@ -33,6 +35,7 @@ pub struct Bus<'a> {
     cpu_vram: [u8; 2048], // 2 KiB of ram
     prg_rom: Vec<u8>,
     ppu: NesPPU,
+    apu: APU,
     joypad1: Joypad,
 
     cycles: usize,
@@ -50,6 +53,7 @@ impl<'a> Bus<'a> {
             cpu_vram: [0; 2048],
             prg_rom: rom.prg_rom,
             ppu,
+            apu: APU::new(),
             joypad1: Joypad::new(),
             cycles: 0,
             gameloop_callback: Box::from(gameloop_callback),
@@ -117,6 +121,7 @@ impl<'a> Mem for Bus<'a> {
             0x2000 | 0x2001 | 0x2003 | 0x2005 | 0x2006 | 0x4014 => {
                 panic!("Attempt to read from write-only PPU address {:x}", addr);
             }
+
             0x2002 => self.ppu.read_status(),
             0x2004 => self.ppu.read_oam_data(),
             0x2007 => self.ppu.read_data(),
@@ -126,12 +131,17 @@ impl<'a> Mem for Bus<'a> {
                 self.mem_read(mirror_down_addr)
             }
 
-            0x4016 => {
-                self.joypad1.read()
-            }
+            // APU pulse wave channel 1
+            0x4000 => self.apu.read_pulse1(PulseChannelByte::PulseByte1),
+            0x4001 => self.apu.read_pulse1(PulseChannelByte::PulseByte2),
+            0x4002 => self.apu.read_pulse1(PulseChannelByte::PulseByte3),
+            0x4003 => self.apu.read_pulse1(PulseChannelByte::PulseByte4),
+
+            0x4015 => self.apu.read_ctrl_reg(),
+
+            0x4016 => self.joypad1.read(),
 
             // TODO add another joypad
-
             PRG_START..=PRG_END => self.read_prg_byte(addr - PRG_START),
 
             _ => {
@@ -176,6 +186,14 @@ impl<'a> Mem for Bus<'a> {
             0x2007 => {
                 self.ppu.write_to_data(data);
             }
+
+            // APU pulse wave channel 1
+            0x4000 => self.apu.write_pulse1(PulseChannelByte::PulseByte1, data),
+            0x4001 => self.apu.write_pulse1(PulseChannelByte::PulseByte2, data),
+            0x4002 => self.apu.write_pulse1(PulseChannelByte::PulseByte3, data),
+            0x4003 => self.apu.write_pulse1(PulseChannelByte::PulseByte4, data),
+
+            0x4015 => self.apu.write_ctrl_reg(data),
 
             // https://www.nesdev.org/wiki/PPU_programmer_reference#OAMDMA_-_Sprite_DMA_($4014_write)
             0x4014 => {

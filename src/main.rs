@@ -2,6 +2,7 @@ use clap::{Arg, Command, builder::PossibleValuesParser};
 
 use crate::subcommands::{emulate, snake, tile_viewer, trace};
 
+pub mod apu;
 pub mod bus;
 pub mod cpu;
 pub mod joypad;
