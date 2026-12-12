@@ -303,7 +303,7 @@ impl<'a> CPU<'a> {
         // Disable interrupt (while handling the current one)
         self.status.insert(CpuFlags::INTERRUPT_DISABLE);
 
-        // Advance the bus tick
+        // Advance the bus tick (for the number of cycles the CPU took to handle interrupt)
         self.bus.tick(interrupt.cpu_cycles);
 
         // Jump to the interrupt handling routine

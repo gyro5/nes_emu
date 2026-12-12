@@ -67,8 +67,8 @@ pub fn run(rom_path: &str) {
     let audio_device = audio_subsytem.open_playback_device(&source_spec).unwrap();
     let audio_stream = audio_device.open_device_stream(Some(&source_spec)).unwrap();
     audio_stream.resume().unwrap();
-    let audio_samples_per_sec = 44100 / 60;
-    let mut samples = vec![0.0; audio_samples_per_sec];
+    let audio_samples_per_frame = 44100 / 60;
+    let mut samples = vec![0.0; audio_samples_per_frame];
 
     // Read the ROM file into a Rom struct
     let bytes: Vec<u8> = std::fs::read(rom_path).unwrap();
@@ -77,7 +77,7 @@ pub fn run(rom_path: &str) {
     // the game cycle
     let bus = Bus::new(rom, move |ppu, joypad, apu| {
         // TODO put audio samples on the audio stream
-        for i in 0..audio_samples_per_sec {
+        for i in 0..audio_samples_per_frame {
             samples[i] = apu.get_one_sample();
         }
         audio_stream.put_data_f32(&samples).unwrap();
