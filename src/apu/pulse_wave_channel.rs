@@ -88,14 +88,16 @@ impl PulseChannel {
                 self.ctrl_bytes[3] = data;
 
                 // Clear the top 3 bits and replace with the new 3 bits
-                self.timer = self.timer & 0b000_1111_1111 | data as u16 & 0b111 << 8;
+                // NOTE: the parentheses below is SUPER IMPORTANT, bc otherwise 0b111
+                // will be << 8 before &-ing with data, which basically zero out data.
+                self.timer = (self.timer & 0b000_1111_1111) | ((data as u16 & 0b111) << 8);
             }
         }
     }
 
     pub fn get_freq(&self) -> f32 {
         // See: https://www.nesdev.org/wiki/APU_Pulse#Sequencer_operation
-        Self::CPU_FREQ / (64.0 * (self.timer as f32 + 1.0))
+        Self::CPU_FREQ / (16.0 * (self.timer as f32 + 1.0))
     }
 
     pub fn get_one_sample(&mut self) -> f32 {

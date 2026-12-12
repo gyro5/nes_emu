@@ -65,7 +65,8 @@ impl APU {
         self.pulse2.update(byte, data);
     }
 
+    // TODO refactor to iterator (see example in bookmarked waveform library)
     pub fn get_one_sample(&mut self) -> f32 {
-        self.pulse1.get_one_sample() + self.pulse2.get_one_sample()
+         self.pulse1.get_one_sample() + self.pulse2.get_one_sample()
     }
 }
