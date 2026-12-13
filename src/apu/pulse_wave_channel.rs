@@ -115,6 +115,9 @@ impl PulseChannel {
                 // Set the length counter load value (note that the passed value is an
                 // index to the length table, not the actual length)
                 self.length_counter.enable_set_length(data >> 3);
+
+                // Writing to this byte also resets sequencer index
+                self.duty_idx = 0;
             }
         }
     }
