@@ -73,7 +73,9 @@ impl<'a> Bus<'a> {
     pub fn tick(&mut self, cycles: u8) {
         self.cycles += cycles as usize;
 
-        // TODO tick the APU to make it generate samples into a buffer
+        // Tick the APU to make it generate samples into a buffer
+        // The APU clocks at the same frequency as the CPU (almost, see the APU code)
+        self.apu.tick(cycles);
 
         // Tick the PPU while checking for NMI interrupt
         // Call the gameloop callback if NMI was triggered (aka new frame)

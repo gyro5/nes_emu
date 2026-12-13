@@ -1,3 +1,5 @@
+use crate::apu::APUChannel;
+
 /// ## APU Pulse wave channels:
 ///
 /// APU has 2 pulse wave channels, mapped to 0x4000-0x4003 and 0x4004-0x4007
@@ -11,10 +13,10 @@
 /// - Byte 4: LLLL_LTTT - Length counter load (L), MSB of timer (T)
 pub struct PulseChannel {
     ctrl_bytes: [u8; 4],
-    volume: f32,
-    pulse_width: f32,
+    timer_period: u16,
     timer: u16,
-    phase: f32,
+    duty_cycle: [u8; 8],
+    duty_idx: u8,
 }
 
 #[derive(Debug)]
@@ -26,16 +28,13 @@ pub enum PulseChannelByte {
 }
 
 impl PulseChannel {
-    // Ref: https://www.nesdev.org/wiki/Cycle_reference_chart#Clock_rates
-    const CPU_FREQ: f32 = 1789773.0;
-
     pub fn new() -> Self {
         PulseChannel {
             ctrl_bytes: [0; 4],
-            volume: 0.1,
-            pulse_width: 0.0,
+            timer_period: 0,
             timer: 0,
-            phase: 0.0,
+            duty_cycle: [0; 8],
+            duty_idx: 0,
         }
     }
 
@@ -58,13 +57,17 @@ impl PulseChannel {
             PulseChannelByte::PulseByte1 => {
                 self.ctrl_bytes[0] = data;
 
-                self.pulse_width = match data >> 6 {
-                    0 => 0.125,
-                    1 => 0.25,
-                    2 => 0.5,
-                    3 => 0.75,
-                    _ => panic!("Should not happen: only 2 bits used for duty cycle"),
-                };
+                // See: https://www.nesdev.org/wiki/APU_Pulse#Sequencer_operation
+                self.duty_cycle.copy_from_slice(
+                    &(match data >> 6 {
+                        0 => [0, 1, 0, 0, 0, 0, 0, 0],
+                        1 => [0, 1, 1, 0, 0, 0, 0, 0],
+                        2 => [0, 1, 1, 1, 1, 0, 0, 0],
+                        3 => [1, 0, 0, 1, 1, 1, 1, 1],
+                        _ => panic!("Should not happen: only 2 bits used for duty cycle"),
+                    }),
+                );
+                self.duty_idx = 0;
                 // TODO length counter, volume, envelope
             }
 
@@ -73,14 +76,15 @@ impl PulseChannel {
                 self.ctrl_bytes[1] = data;
 
                 // TODO
-            },
+            }
 
             // Timer LSB
             PulseChannelByte::PulseByte3 => {
                 self.ctrl_bytes[2] = data;
 
                 // Clear LSB byte then replace with the new data byte
-                self.timer = self.timer & 0b0000_0000 | data as u16;
+                self.timer_period = self.timer_period & 0b0000_0000 | data as u16;
+                self.timer = self.timer_period;
             }
 
             // Length counter load value & timer MSB: LLLL_LTTT
@@ -90,26 +94,31 @@ impl PulseChannel {
                 // Clear the top 3 bits and replace with the new 3 bits
                 // NOTE: the parentheses below is SUPER IMPORTANT, bc otherwise 0b111
                 // will be << 8 before &-ing with data, which basically zero out data.
-                self.timer = (self.timer & 0b000_1111_1111) | ((data as u16 & 0b111) << 8);
+                self.timer_period = (self.timer_period & 0xFF) | ((data as u16 & 0b111) << 8);
+                self.timer = self.timer_period;
             }
         }
     }
+}
 
-    pub fn get_freq(&self) -> f32 {
-        // See: https://www.nesdev.org/wiki/APU_Pulse#Sequencer_operation
-        Self::CPU_FREQ / (16.0 * (self.timer as f32 + 1.0))
+impl APUChannel for PulseChannel {
+    fn get_one_sample(&mut self) -> f32 {
+        // Sample should be calculated only when needed, aka when polled
+        if self.timer_period < 8 {
+            0.0
+        } else {
+            self.duty_cycle[self.duty_idx as usize] as f32 * 0.1
+        }
     }
 
-    pub fn get_one_sample(&mut self) -> f32 {
-        let res = if self.phase <= self.pulse_width {
-            self.volume
+    fn clock(&mut self) {
+        // Sequencer timer counts down, wrap back to t when 0
+        if self.timer == 0 {
+            self.timer = self.timer_period;
+            // Advance the duty cycle
+            self.duty_idx = (self.duty_idx + 1) % 8;
+        } else {
+            self.timer -= 1;
         }
-        else {
-            -self.volume
-        };
-
-        // TODO fix hard code
-        self.phase = (self.phase + self.get_freq() / 44100.0) % 1.0;
-        res
     }
 }

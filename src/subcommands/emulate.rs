@@ -67,8 +67,6 @@ pub fn run(rom_path: &str) {
     let audio_device = audio_subsytem.open_playback_device(&source_spec).unwrap();
     let audio_stream = audio_device.open_device_stream(Some(&source_spec)).unwrap();
     audio_stream.resume().unwrap();
-    let audio_samples_per_frame = 44100 / 60;
-    let mut samples = vec![0.0; audio_samples_per_frame];
 
     // Read the ROM file into a Rom struct
     let bytes: Vec<u8> = std::fs::read(rom_path).unwrap();
@@ -76,12 +74,10 @@ pub fn run(rom_path: &str) {
 
     // the game cycle
     let bus = Bus::new(rom, move |ppu, joypad, apu| {
-        // TODO put audio samples on the audio stream
-        for i in 0..audio_samples_per_frame {
-            samples[i] = apu.get_one_sample();
-        }
-        audio_stream.put_data_f32(&samples).unwrap();
+        // Put audio samples on the audio stream
+        audio_stream.put_data_f32(apu.get_samples_buffer()).unwrap();
         audio_stream.flush().unwrap();
+        apu.clear_buffer();
 
         // Render graphics into the frame, then display the frame
         render::render(ppu, &mut frame);
@@ -123,7 +119,7 @@ pub fn run(rom_path: &str) {
 
         // TODO calibrate this value (delay enough for 60 fps)
         // will need to fix the speed like the post on nesdev
-        std::thread::sleep(std::time::Duration::new(0, 5000_000));
+        std::thread::sleep(std::time::Duration::new(0, 8000_000));
     });
 
     let mut cpu = CPU::new(bus);
