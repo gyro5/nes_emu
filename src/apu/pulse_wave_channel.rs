@@ -1,4 +1,4 @@
-use crate::apu::APUChannel;
+use crate::apu::{APUChannel, length_counter::LengthCounter};
 
 /// ## APU Pulse wave channels:
 ///
@@ -13,10 +13,17 @@ use crate::apu::APUChannel;
 /// - Byte 4: LLLL_LTTT - Length counter load (L), MSB of timer (T)
 pub struct PulseChannel {
     ctrl_bytes: [u8; 4],
-    timer_period: u16,
+
+    // Timer value (T), control the sound frequency
+    timer_max: u16,
     timer: u16,
+
+    // Duty cycle (D), control the square wave shape
     duty_cycle: [u8; 8],
     duty_idx: u8,
+
+    // Length counter (L), control the sound length
+    pub length_counter: LengthCounter,
 }
 
 #[derive(Debug)]
@@ -31,10 +38,11 @@ impl PulseChannel {
     pub fn new() -> Self {
         PulseChannel {
             ctrl_bytes: [0; 4],
-            timer_period: 0,
+            timer_max: 0,
             timer: 0,
             duty_cycle: [0; 8],
             duty_idx: 0,
+            length_counter: LengthCounter::new(),
         }
     }
 
@@ -68,6 +76,13 @@ impl PulseChannel {
                     }),
                 );
                 self.duty_idx = 0;
+
+                // Ref: https://www.nesdev.org/wiki/APU#Pulse_($4000%E2%80%93$4007)
+                // If length counter halt bit is 0, enable the length counter,
+                // otherwise disable and freeze it at its current value
+                self.length_counter
+                    .set_halt_enabled(data & 0b0010_0000 == 0);
+
                 // TODO length counter, volume, envelope
             }
 
@@ -83,8 +98,8 @@ impl PulseChannel {
                 self.ctrl_bytes[2] = data;
 
                 // Clear LSB byte then replace with the new data byte
-                self.timer_period = self.timer_period & 0b0000_0000 | data as u16;
-                self.timer = self.timer_period;
+                self.timer_max = self.timer_max & 0b0000_0000 | data as u16;
+                self.timer = self.timer_max;
             }
 
             // Length counter load value & timer MSB: LLLL_LTTT
@@ -94,8 +109,12 @@ impl PulseChannel {
                 // Clear the top 3 bits and replace with the new 3 bits
                 // NOTE: the parentheses below is SUPER IMPORTANT, bc otherwise 0b111
                 // will be << 8 before &-ing with data, which basically zero out data.
-                self.timer_period = (self.timer_period & 0xFF) | ((data as u16 & 0b111) << 8);
-                self.timer = self.timer_period;
+                self.timer_max = (self.timer_max & 0xFF) | ((data as u16 & 0b111) << 8);
+                self.timer = self.timer_max;
+
+                // Set the length counter load value (note that the passed value is an
+                // index to the length table, not the actual length)
+                self.length_counter.enable_set_length(data >> 3);
             }
         }
     }
@@ -104,21 +123,24 @@ impl PulseChannel {
 impl APUChannel for PulseChannel {
     fn get_one_sample(&self) -> u8 {
         // Sample should be calculated only when needed, aka when polled
-        if self.timer_period < 8 {
-            0
-        } else {
+        if self.timer_max >= 8 && self.length_counter.is_enabled() {
             self.duty_cycle[self.duty_idx as usize]
+        } else {
+            0
         }
     }
 
     fn clock(&mut self) {
         // Sequencer timer counts down, wrap back to t when 0
         if self.timer == 0 {
-            self.timer = self.timer_period;
+            self.timer = self.timer_max;
             // Advance the duty cycle
             self.duty_idx = (self.duty_idx + 1) % 8;
         } else {
             self.timer -= 1;
         }
+
+        // Clock the length counter
+        self.length_counter.count();
     }
 }

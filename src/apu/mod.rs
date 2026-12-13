@@ -7,6 +7,7 @@ use crate::{
 };
 
 pub mod apu_control_stat_reg;
+pub mod length_counter;
 pub mod pulse_wave_channel;
 
 /*
@@ -68,6 +69,14 @@ impl APU {
     /// Write to the APU control register (0x4015)
     pub fn write_ctrl_reg(&mut self, data: u8) {
         self.ctrl_reg.update(data);
+
+        // TODO en/disable channels
+        if !self.ctrl_reg.contains(ControlStatRegister::PULSE1) {
+            self.pulse1.length_counter.disable();
+        }
+        if !self.ctrl_reg.contains(ControlStatRegister::PULSE2) {
+            self.pulse2.length_counter.disable();
+        }
     }
 
     /// Read a byte from the APU pulse wave channel 1 (0x4000-0x4003)
@@ -92,15 +101,14 @@ impl APU {
 
     pub fn tick(&mut self, cycles: u8) {
         // Need to clock the APU every CPU cycle because the APU generates
-        // samples at the same frequency as the CPU.
-        for _ in 0..cycles { // For every CPU cycle
+        // samples at the same frequency as the CPU. For every CPU cycle:
+        for _ in 0..cycles {
             // Increment the timer
             if self.timer == 0 {
                 self.timer = APU::CYCLES_PER_AUDIO_SAMPLE;
                 let sample = self.get_mixer_sample();
                 self.samples_buffer.push(sample);
-            }
-            else {
+            } else {
                 self.timer -= 1;
             }
 
@@ -115,7 +123,6 @@ impl APU {
             // self.triangle.clock();
 
             // Generate a sample when threshold reached
-            
         }
     }
 
