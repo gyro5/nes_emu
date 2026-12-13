@@ -1,4 +1,4 @@
-use crate::apu::{APUChannel, length_counter::LengthCounter};
+use crate::apu::{APUChannel, envelope::Envelope, length_counter::LengthCounter};
 
 /// ## APU Pulse wave channels:
 ///
@@ -14,7 +14,7 @@ use crate::apu::{APUChannel, length_counter::LengthCounter};
 pub struct PulseChannel {
     ctrl_bytes: [u8; 4],
 
-    // Timer value (T), control the sound frequency
+    // Timer value (T), control the sound frequency (aka sequencer)
     timer_max: u16,
     timer: u16,
 
@@ -24,6 +24,9 @@ pub struct PulseChannel {
 
     // Length counter (L), control the sound length
     pub length_counter: LengthCounter,
+
+    // Envelope (L, C, V)
+    pub envelope: Envelope,
 }
 
 #[derive(Debug)]
@@ -43,6 +46,7 @@ impl PulseChannel {
             duty_cycle: [0; 8],
             duty_idx: 0,
             length_counter: LengthCounter::new(),
+            envelope: Envelope::new(),
         }
     }
 
@@ -77,23 +81,32 @@ impl PulseChannel {
                 );
                 self.duty_idx = 0;
 
-                // Ref: https://www.nesdev.org/wiki/APU#Pulse_($4000%E2%80%93$4007)
+                // L flag (https://www.nesdev.org/wiki/APU#Pulse_($4000%E2%80%93$4007))
                 // If length counter halt bit is 0, enable the length counter,
-                // otherwise disable and freeze it at its current value
-                self.length_counter
-                    .set_halt_enabled(data & 0b0010_0000 == 0);
+                // otherwise disable and freeze/halt it at its current value
+                if data & 0b0010_0000 == 0 {
+                    // 0 -> One-shot (run length counter, don't repeat)
+                    self.length_counter.set_halt(false);
+                    self.envelope.set_loop_flag(false);
+                }
+                else {
+                    // 1 -> Infinite play
+                    self.length_counter.set_halt(true);
+                    self.envelope.set_loop_flag(true);
+                }
 
-                // TODO length counter, volume, envelope
+                // Envelope V value
+                self.envelope.set_v_value(data & 0x0F);
             }
 
             // Sweep control byte: EPPP_NSSS
             PulseChannelByte::PulseByte2 => {
                 self.ctrl_bytes[1] = data;
 
-                // TODO
+                // TODO sweep
             }
 
-            // Timer LSB
+            // Timer LSB: TTTT_TTTT
             PulseChannelByte::PulseByte3 => {
                 self.ctrl_bytes[2] = data;
 
@@ -116,8 +129,9 @@ impl PulseChannel {
                 // index to the length table, not the actual length)
                 self.length_counter.enable_set_length(data >> 3);
 
-                // Writing to this byte also resets sequencer index
+                // Writing to this byte also resets sequencer index and reload the envelope
                 self.duty_idx = 0;
+                self.envelope.set_start_flag();
             }
         }
     }
@@ -127,7 +141,7 @@ impl APUChannel for PulseChannel {
     fn get_one_sample(&self) -> u8 {
         // Sample should be calculated only when needed, aka when polled
         if self.timer_max >= 8 && self.length_counter.is_enabled() {
-            self.duty_cycle[self.duty_idx as usize]
+            self.duty_cycle[self.duty_idx as usize] * self.envelope.get_one_sample()
         } else {
             0
         }
@@ -137,13 +151,11 @@ impl APUChannel for PulseChannel {
         // Sequencer timer counts down, wrap back to t when 0
         if self.timer == 0 {
             self.timer = self.timer_max;
-            // Advance the duty cycle
+
+            // Advance the duty cycle (equivalent to generate a (unused) sample)
             self.duty_idx = (self.duty_idx + 1) % 8;
         } else {
             self.timer -= 1;
         }
-
-        // Clock the length counter
-        self.length_counter.count();
     }
 }

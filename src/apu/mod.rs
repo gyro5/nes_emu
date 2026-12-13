@@ -7,6 +7,7 @@ use crate::{
 };
 
 pub mod apu_control_stat_reg;
+pub mod envelope;
 pub mod length_counter;
 pub mod pulse_wave_channel;
 
@@ -25,12 +26,20 @@ are mapped to 0x4000 to 0x4013 (in the order above, 4 bytes each channel).
 register.
 */
 pub struct APU {
+    // Registers
     ctrl_reg: ControlStatRegister,
+
+    // Channels
     pulse1: PulseChannel,
     pulse2: PulseChannel,
+
+    // Output buffer and timer (to send to SDL)
     samples_buffer: Vec<f32>,
-    timer: usize,
+    audio_sample_timer: usize,
+
+    // Frame counter stuff
     flip_flop: bool,
+    frame_counter: u32,
 }
 
 /// Trait for channels to implement
@@ -46,7 +55,13 @@ pub trait APUChannel {
 impl APU {
     /// Number of samples the APU will generate each frame at 60 FPS, with the given
     /// audio sampling rate. The APU clocks at the same rate as the CPU, thus CPU_FREQ.
-    const CYCLES_PER_AUDIO_SAMPLE: usize = (CPU_FREQ / AUDIO_SAMPLE_RATE).round() as usize;
+    const CPU_CYCLES_PER_AUDIO_SAMPLE: usize = (CPU_FREQ / AUDIO_SAMPLE_RATE).round() as usize;
+
+    // Magic numbers from: https://www.nesdev.org/wiki/APU_Frame_Counter
+    const FRAME_COUNTER_STEP1: u32 = 3728;
+    const FRAME_COUNTER_STEP2: u32 = 7456;
+    const FRAME_COUNTER_STEP3: u32 = 11185;
+    const FRAME_COUNTER_STEP4: u32 = 14914;
 
     pub fn new() -> Self {
         // 1024 for buffer just because this is a good amount to store about
@@ -56,8 +71,9 @@ impl APU {
             pulse1: PulseChannel::new(),
             pulse2: PulseChannel::new(),
             samples_buffer: Vec::with_capacity(1024),
-            timer: APU::CYCLES_PER_AUDIO_SAMPLE,
+            audio_sample_timer: APU::CPU_CYCLES_PER_AUDIO_SAMPLE,
             flip_flop: true,
+            frame_counter: 0,
         }
     }
 
@@ -103,27 +119,58 @@ impl APU {
         // Need to clock the APU every CPU cycle because the APU generates
         // samples at the same frequency as the CPU. For every CPU cycle:
         for _ in 0..cycles {
-            // Increment the timer
-            if self.timer == 0 {
-                self.timer = APU::CYCLES_PER_AUDIO_SAMPLE;
+            if self.audio_sample_timer == 0 {
+                // Generate a sample when threshold reached
                 let sample = self.get_mixer_sample();
                 self.samples_buffer.push(sample);
+
+                // Reset the timer
+                self.audio_sample_timer = APU::CPU_CYCLES_PER_AUDIO_SAMPLE;
             } else {
-                self.timer -= 1;
+                // Advance the timer
+                self.audio_sample_timer -= 1;
             }
 
-            // Clock the pulse channels every 2 cycles
+            // APU cycle every 2 CPU cycles
             if self.flip_flop {
+                // Clock the pulse channels (for the sequencer)
                 self.pulse1.clock();
                 self.pulse2.clock();
+
+                // Clock the frame counter. See https://www.nesdev.org/wiki/APU_Frame_Counter
+                // to know when to clock what.
+                match self.frame_counter {
+                    APU::FRAME_COUNTER_STEP1 | APU::FRAME_COUNTER_STEP3 => {
+                        self.clock_quarter_frame();
+                    }
+                    APU::FRAME_COUNTER_STEP2 | APU::FRAME_COUNTER_STEP4 => {
+                        self.clock_quarter_frame();
+                        self.clock_half_frame();
+                    }
+                    _ => { /* do nothing */ }
+                }
+                self.frame_counter += 1;
+                if self.frame_counter > APU::FRAME_COUNTER_STEP4 {
+                    self.frame_counter = 0;
+                }
             }
             self.flip_flop = !self.flip_flop;
 
             // Clock the triangle channel every cycle
             // self.triangle.clock();
-
-            // Generate a sample when threshold reached
         }
+    }
+
+    fn clock_quarter_frame(&mut self) {
+        // Envelope clocks at quarter frame
+        self.pulse1.envelope.clock();
+        self.pulse2.envelope.clock();
+    }
+
+    fn clock_half_frame(&mut self) {
+        // Length counter clocks at half frame
+        self.pulse1.length_counter.count();
+        self.pulse2.length_counter.count();
     }
 
     // TODO refactor to iterator (see example in bookmarked waveform library)

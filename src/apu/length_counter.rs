@@ -14,7 +14,7 @@ impl LengthCounter {
     pub fn new() -> Self {
         LengthCounter {
             length: 0,
-            halt: false,
+            halt: true,
         }
     }
 
@@ -33,10 +33,10 @@ impl LengthCounter {
         self.length != 0
     }
 
-    /// Set the halt status for the length counter. This does not reset
+    /// Set the halt status for the length counter. Halting does not reset
     /// the current length, only stops the counter from counting down.
-    pub fn set_halt_enabled(&mut self, enabled: bool) {
-        self.halt = enabled;
+    pub fn set_halt(&mut self, halt: bool) {
+        self.halt = halt;
     }
 
     /// Count down the length counter
