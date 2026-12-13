@@ -35,7 +35,7 @@ pub struct APU {
 /// Trait for channels to implement
 pub trait APUChannel {
     /// Return the current sample from the channel
-    fn get_one_sample(&mut self) -> f32;
+    fn get_one_sample(&self) -> u8;
 
     /// Advance the channel's own timer by 1 clock tick, effectively
     /// advance its sequencer, length counter, etc.
@@ -121,7 +121,8 @@ impl APU {
 
     // TODO refactor to iterator (see example in bookmarked waveform library)
     fn get_mixer_sample(&mut self) -> f32 {
-        self.pulse1.get_one_sample() + self.pulse2.get_one_sample()
+        let sample_u8 = self.pulse1.get_one_sample() + self.pulse2.get_one_sample();
+        sample_u8 as f32 * 0.15
     }
 
     pub fn get_samples_buffer(&self) -> &[f32] {

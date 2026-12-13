@@ -24,7 +24,7 @@ pub fn run(rom_path: &str) {
 
     // Create a window
     let window = video_subsystem
-        .window("Tile viewer", 256 * 3, 240 * 3)
+        .window(&format!("Playing: {rom_path}"), 256 * 3, 240 * 3)
         .build()
         .unwrap();
 

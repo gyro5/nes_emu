@@ -102,12 +102,12 @@ impl PulseChannel {
 }
 
 impl APUChannel for PulseChannel {
-    fn get_one_sample(&mut self) -> f32 {
+    fn get_one_sample(&self) -> u8 {
         // Sample should be calculated only when needed, aka when polled
         if self.timer_period < 8 {
-            0.0
+            0
         } else {
-            self.duty_cycle[self.duty_idx as usize] as f32 * 0.1
+            self.duty_cycle[self.duty_idx as usize]
         }
     }
 
