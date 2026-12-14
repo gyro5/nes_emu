@@ -171,9 +171,13 @@ impl APU {
         // Length counter clocks at half frame
         self.pulse1.length_counter.count();
         self.pulse2.length_counter.count();
+        
+        // Sweep counter is also half frame
+        self.pulse1.clock_sweep_unit();
+        self.pulse2.clock_sweep_unit();
     }
 
-    // TODO refactor to iterator (see example in bookmarked waveform library)
+    /// Return an audio sample to be provided to SDL
     fn get_mixer_sample(&mut self) -> f32 {
         let sample_u8 = self.pulse1.get_one_sample() + self.pulse2.get_one_sample();
         sample_u8 as f32 * 0.02
