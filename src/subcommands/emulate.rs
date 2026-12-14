@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, time::{Duration, Instant}};
 
 use sdl3::{
     audio::{AudioFormat, AudioSpec},
@@ -14,6 +14,10 @@ use crate::{
     render::{self, frame::Frame},
     rom::Rom,
 };
+
+// The -500_000 is to account for the extra overhead, otherwise it will be lower
+// then 60 FPS and audio is a bit cracked.
+const NANO_SEC_PER_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60 - 500_000);
 
 pub fn run(rom_path: &str) {
     // Set up SDL3 (following the example in the docs)
@@ -74,6 +78,9 @@ pub fn run(rom_path: &str) {
 
     // the game cycle
     let bus = Bus::new(rom, move |ppu, joypad, apu| {
+        // To sync to 60 FPS
+        let frame_start = Instant::now();
+
         // Put audio samples on the audio stream
         audio_stream.put_data_f32(apu.get_samples_buffer()).unwrap();
         audio_stream.flush().unwrap();
@@ -117,9 +124,8 @@ pub fn run(rom_path: &str) {
             }
         }
 
-        // TODO calibrate this value (delay enough for 60 fps)
-        // will need to fix the speed like the post on nesdev
-        std::thread::sleep(std::time::Duration::new(0, 8000_000));
+        // Delay enough for 60 fps
+        std::thread::sleep(NANO_SEC_PER_FRAME - frame_start.elapsed());
     });
 
     let mut cpu = CPU::new(bus);
