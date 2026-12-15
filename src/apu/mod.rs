@@ -202,8 +202,21 @@ impl APU {
     fn get_mixer_sample(&mut self) -> f32 {
         // Use the linear approximation formula here:
         // https://www.nesdev.org/wiki/APU_Mixer
-        (self.pulse1.get_one_sample() + self.pulse2.get_one_sample()) as f32 * 0.00752
-            + 0.00851 * self.triangle.get_one_sample() as f32
+        let res = (self.pulse1.get_one_sample() + self.pulse2.get_one_sample()) as f32 * 0.00752
+            + 0.00851 * self.triangle.get_one_sample() as f32;
+
+        /* More accurate version (can have division by 0):
+        let pulse1 = self.pulse1.get_one_sample() as f32;
+        let pulse2 = self.pulse2.get_one_sample() as f32;
+        let triangle = self.triangle.get_one_sample() as f32;
+
+        let pulse_out = 95.88 / ((8128.0 / (pulse1 + pulse2)) + 100.0);
+        let tnd_out = 159.79 / (1.0 / (triangle / 8227.0) + 100.0);
+
+        let res = pulse_out + tnd_out;
+        */
+
+        res
     }
 
     pub fn get_samples_buffer(&self) -> &[f32] {
