@@ -77,7 +77,7 @@ pub struct NesPPU {
     pub ctrl_reg: ControlRegister, // Control register (0x2000)
     mask_reg: MaskRegister,        // PPU mask register (0x2001)
     stat_reg: StatusRegister,      // PPU status register (0x2002)
-    pub scrl_reg: ScrollRegister,      // PPU scroll register (ox2005)
+    pub scrl_reg: ScrollRegister,  // PPU scroll register (ox2005)
     addr_reg: AddressRegister,     // PPU address register (0x2006)
     pub vram: [u8; 2048],          // VRAM, 2 KiB
 
@@ -89,6 +89,15 @@ pub struct NesPPU {
     scanline: u16,
     cycles: usize,
     pub nmi_interrupt: Option<u8>,
+
+    // For sprite 0 hit detection
+    sprite_0_first_opaque_x: u16,
+    sprite_0_first_opaque_y: u16,
+
+    // To check when scroll change between scanlines of same frame
+    prev_scroll_x: u8,
+    pub prev_scroll_x_save: u8,
+    pub split_scanline: u16,
 }
 
 impl NesPPU {
@@ -111,6 +120,11 @@ impl NesPPU {
             scanline: 0,
             cycles: 0,
             nmi_interrupt: None,
+            sprite_0_first_opaque_x: 0,
+            sprite_0_first_opaque_y: 0,
+            prev_scroll_x: 0,
+            prev_scroll_x_save: 0,
+            split_scanline: 0,
         }
     }
 
@@ -205,6 +219,7 @@ impl NesPPU {
             self.scanline += 1;
 
             // Trigger NMI (Non-Maskable Interrupt) at the 241th scanline
+            // (one line under the visible area)
             if self.scanline == 241 {
                 self.stat_reg.set_vblank_status(true);
                 self.stat_reg.set_sprite_zero_hit(false);
@@ -214,30 +229,95 @@ impl NesPPU {
                     self.nmi_interrupt = Some(1);
                 }
             }
-
             // Reset scanline to 0 after line 261 (aka new frame)
-            if self.scanline > 261 {
+            else if self.scanline > 261 {
                 self.scanline = 0;
+                self.split_scanline = 0;
+                self.prev_scroll_x_save = 0;
+                self.prev_scroll_x = self.scrl_reg.scroll_x;
                 self.nmi_interrupt = None;
                 self.stat_reg.set_sprite_zero_hit(false);
                 self.stat_reg.reset_vblank_status();
                 return true;
+            }
+            // Visible scanlines (all others)
+            else {
+                if self.prev_scroll_x != self.scrl_reg.scroll_x {
+                    // Scroll x changed!
+                    self.split_scanline = self.scanline;
+                    self.prev_scroll_x_save = self.prev_scroll_x;
+                }
+                self.prev_scroll_x = self.scrl_reg.scroll_x;
             }
         }
 
         return false;
     }
 
-    // Return true if sprite 0 hits the current scanline and dot on that scanline.
-    // This is an approximate of the actual NES behaviour.
+    /// Return true if top-left-most opaque pixel of sprite 0
+    /// hits the current scanline and dot on that scanline.
     fn is_sprite_0_hit(&self, cycle: usize) -> bool {
-        // Bytes 0 and 3 are the coordinates of sprite 0
-        let y = self.oam_data[0] as usize;
-        let x = self.oam_data[3] as usize;
-
         // y of sprite 0 touches scanline, on this scanline x cycle (x dots)
         // has passed, and sprites are being shown on screen
-        (y == self.scanline as usize) && x < cycle && self.mask_reg.show_sprites()
+        (self.sprite_0_first_opaque_y == self.scanline)
+            && (self.sprite_0_first_opaque_x as usize) < cycle
+            && self.mask_reg.show_sprites()
+    }
+
+    // TODO add comment explain
+    fn cache_sprite_0_first_opaque(&mut self) {
+        // Bytes 0 and 3 are the coordinates of sprite 0
+        let tile_y = self.oam_data[0] as u16;
+        let tile_x = self.oam_data[3] as u16;
+
+        // Byte 1: index of the tile pattern in the CHR ROM bank
+        let tile_idx = self.oam_data[1] as u16;
+
+        // Byte 2: attributes
+        let byte2 = self.oam_data[2];
+        let flip_vertical = byte2 >> 7 & 1 == 1;
+        let flip_horizontal = byte2 >> 6 & 1 == 1;
+        let bank_base = self.ctrl_reg.get_sprite_bank_base_addr();
+
+        let tile_base = (bank_base + tile_idx * 16) as usize; // 16 byte per tile
+        let tile = &self.chr_rom[tile_base..=tile_base + 15];
+
+        // Bottom-right pixel
+        let mut min_pixel_x = tile_x + 7;
+        let mut min_pixel_y = tile_y + 7;
+
+        // For each row of pixel
+        for y in 0..=7_u16 {
+            let upper = tile[y as usize + 8];
+            let lower = tile[y as usize];
+
+            // For each pixel
+            for x in 0..=7 {
+                // In a byte: bit 7, bit 6, ..., bit 0
+                // To pixel: pixel 0, pixel 1, ..., pixel 7
+                let bit_idx = 7 - x;
+                let value = (1 & (upper >> bit_idx)) << 1 | (1 & (lower >> bit_idx));
+
+                // 0b00 -> Skip because the pixel should be transparent
+                if value == 0b00 {
+                    continue;
+                } else {
+                    // Opaque pixel: Calculate its true screen coordinates
+                    let (pixel_x, pixel_y) = match (flip_horizontal, flip_vertical) {
+                        (false, false) => (tile_x + x, tile_y + y),
+                        (true, false) => (tile_x + 7 - x, tile_y + y),
+                        (false, true) => (tile_x + x, tile_y + 7 - y),
+                        (true, true) => (tile_x + 7 - x, tile_y + 7 - y),
+                    };
+                    min_pixel_x = min_pixel_x.min(pixel_x);
+                    min_pixel_y = min_pixel_y.min(pixel_y);
+                }
+            }
+        }
+
+        // Cache the top-most opaque pixel of sprite 0
+        self.sprite_0_first_opaque_x = min_pixel_x;
+        self.sprite_0_first_opaque_y = min_pixel_y;
     }
 
     /// Return the 4 colors used for a tile, given its x and y coordinates on a 32x30-tile
@@ -431,6 +511,12 @@ impl PPU for NesPPU {
     /// (OAM is the memory buffer for sprites)
     fn write_to_oam_data(&mut self, value: u8) {
         self.oam_data[self.oam_addr as usize] = value;
+
+        // Update sprite 0 cache
+        if self.oam_addr <= 3 {
+            self.cache_sprite_0_first_opaque();
+        }
+
         self.oam_addr = self.oam_addr.wrapping_add(1);
     }
 
@@ -452,6 +538,9 @@ impl PPU for NesPPU {
             self.oam_data[self.oam_addr as usize] = byte;
             self.oam_addr = self.oam_addr.wrapping_add(1);
         }
+
+        // Update sprite 0 cache once after DMA
+        self.cache_sprite_0_first_opaque();
     }
 }
 

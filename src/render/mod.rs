@@ -14,10 +14,8 @@ pub fn render(ppu: &NesPPU, frame: &mut Frame) {
     render_sprite(ppu, frame);
 }
 
+// TODO add comment explaining
 fn render_background(ppu: &NesPPU, frame: &mut Frame) {
-    let scroll_x = ppu.scrl_reg.scroll_x as usize;
-    let scroll_y = ppu.scrl_reg.scroll_y as usize;
-
     let (main_nametable, second_nametable) = match (&ppu.mirroring, ppu.ctrl_reg.nametable_addr()) {
         (Mirroring::Vertical, 0x2000)
         | (Mirroring::Vertical, 0x2800)
@@ -34,6 +32,80 @@ fn render_background(ppu: &NesPPU, frame: &mut Frame) {
         }
     };
 
+    let scroll_x = ppu.scrl_reg.scroll_x as usize;
+    let scroll_y = ppu.scrl_reg.scroll_y as usize;
+
+    if scroll_x > 0 {
+        render_background_split_x(ppu, frame, main_nametable, second_nametable);
+    } else if scroll_y > 0 {
+        render_background_scroll_y(ppu, frame, main_nametable, second_nametable);
+    } else {
+        // Static background (no scroll)
+        render_name_table(ppu, frame, main_nametable, Rect::new(0, 0, 256, 240), 0, 0);
+    }
+}
+
+fn render_background_split_x(
+    ppu: &NesPPU,
+    frame: &mut Frame,
+    main_nametable: &[u8],
+    second_nametable: &[u8],
+) {
+    // See after step 4 in https://www.nesdev.org/wiki/PPU_scrolling#The_common_case
+    let top_scroll_x = ppu.prev_scroll_x_save as usize + (ppu.ctrl_reg.bits() & 0b1) as usize * 256;
+    let bottom_scroll_x = ppu.scrl_reg.scroll_x as usize;
+    let split = ppu.split_scanline as usize;
+
+    // Top split
+    render_name_table(
+        ppu,
+        frame,
+        main_nametable,
+        Rect::new(top_scroll_x, 0, 256, split),
+        -(top_scroll_x as isize),
+        0,
+    );
+    if top_scroll_x > 0 {
+        render_name_table(
+            ppu,
+            frame,
+            second_nametable,
+            Rect::new(0, 0, top_scroll_x, split),
+            (256 - top_scroll_x) as isize,
+            0,
+        );
+    }
+
+    // Bottom split
+    render_name_table(
+        ppu,
+        frame,
+        main_nametable,
+        Rect::new(bottom_scroll_x, split, 256, 240),
+        -(bottom_scroll_x as isize),
+        0,
+    );
+    if bottom_scroll_x > 0 {
+        render_name_table(
+            ppu,
+            frame,
+            second_nametable,
+            Rect::new(0, split, bottom_scroll_x, 240),
+            (256 - bottom_scroll_x) as isize,
+            0,
+        );
+    }
+}
+
+fn render_background_scroll_y(
+    ppu: &NesPPU,
+    frame: &mut Frame,
+    main_nametable: &[u8],
+    second_nametable: &[u8],
+) {
+    let scroll_x = ppu.scrl_reg.scroll_x as usize;
+    let scroll_y = ppu.scrl_reg.scroll_y as usize;
+
     render_name_table(
         ppu,
         frame,
@@ -42,25 +114,15 @@ fn render_background(ppu: &NesPPU, frame: &mut Frame) {
         -(scroll_x as isize),
         -(scroll_y as isize),
     );
-    if scroll_x > 0 {
-        render_name_table(
-            ppu,
-            frame,
-            second_nametable,
-            Rect::new(0, 0, scroll_x, 240),
-            (256 - scroll_x) as isize,
-            0,
-        );
-    } else if scroll_y > 0 {
-        render_name_table(
-            ppu,
-            frame,
-            second_nametable,
-            Rect::new(0, 0, 256, scroll_y),
-            0,
-            (240 - scroll_y) as isize,
-        );
-    }
+
+    render_name_table(
+        ppu,
+        frame,
+        second_nametable,
+        Rect::new(0, 0, 256, scroll_y),
+        0,
+        (240 - scroll_y) as isize,
+    );
 }
 
 /// Render a nametable/frame as the background to a Frame struct.
