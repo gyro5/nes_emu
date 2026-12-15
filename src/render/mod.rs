@@ -43,7 +43,6 @@ fn render_background(ppu: &NesPPU, frame: &mut Frame) {
         -(scroll_y as isize),
     );
     if scroll_x > 0 {
-        println!("scroll x");
         render_name_table(
             ppu,
             frame,
@@ -53,7 +52,6 @@ fn render_background(ppu: &NesPPU, frame: &mut Frame) {
             0,
         );
     } else if scroll_y > 0 {
-        println!("scroll y");
         render_name_table(
             ppu,
             frame,

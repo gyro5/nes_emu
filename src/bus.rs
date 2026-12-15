@@ -80,12 +80,18 @@ impl<'a> Bus<'a> {
 
         // Tick the PPU while checking for NMI interrupt
         // Call the gameloop callback if NMI was triggered (aka new frame)
-        // 
+        //
         // Note: ppu.tick actually returns whether there is a new frame, not
-        // actually checking for NMI interrupt. At this moment, the CPU will
-        // prepare the next frame, so the callback will display the current frame.
-        if self.ppu.tick(cycles * 3) {
-            // The callback will do the actual rendering on screen
+        // actually checking for NMI interrupt. So the previous way of checking
+        // the return value of ppu.tick will not work.
+        let nmi_before = self.ppu.nmi_interrupt.is_some();
+        self.ppu.tick(cycles * 3);
+        let nmi_after = self.ppu.nmi_interrupt.is_some();
+
+        // The callback should be run right when there is a NMI interrupt, not when
+        // ppu.tick return true, because ppu.tick will return true when a new frame
+        // is being prepared, causing the scroll rendering to not work.
+        if !nmi_before && nmi_after {
             (self.gameloop_callback)(&self.ppu, &mut self.joypad1, &mut self.apu);
         }
     }
@@ -221,10 +227,16 @@ impl<'a> Mem for Bus<'a> {
             0x4007 => self.apu.write_pulse2(PulseChannelByte::PulseByte4, data),
 
             // APU triangle wave channel
-            0x4008 => self.apu.write_triangle(TriangleChannelByte::TriangleByte1, data),
+            0x4008 => self
+                .apu
+                .write_triangle(TriangleChannelByte::TriangleByte1, data),
             // 0x4009 is unused
-            0x400A => self.apu.write_triangle(TriangleChannelByte::TriangleByte2, data),
-            0x400B => self.apu.write_triangle(TriangleChannelByte::TriangleByte3, data),
+            0x400A => self
+                .apu
+                .write_triangle(TriangleChannelByte::TriangleByte2, data),
+            0x400B => self
+                .apu
+                .write_triangle(TriangleChannelByte::TriangleByte3, data),
 
             0x4015 => self.apu.write_ctrl_reg(data),
 
