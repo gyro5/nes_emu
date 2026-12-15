@@ -119,7 +119,13 @@ impl APUChannel for TriangleChannel {
         // Always output a value. Silencing just means halting the phase, the last
         // output is repeated.
         // See: https://www.nesdev.org/wiki/APU#Triangle_($4008%E2%80%93$400B)
-        TriangleChannel::TRIANGLE_STEPS[self.sequencer_idx]
+        // That was my previous way, but I found that the if check below makes
+        // it sound better and reduces audio cracks.
+        if self.length_counter.is_enabled() && self.linear_counter > 0 {
+            TriangleChannel::TRIANGLE_STEPS[self.sequencer_idx]
+        } else {
+            0
+        }
     }
 
     /// The triangle channel timer runs at CPU frequency, not APU=CPU/2.
