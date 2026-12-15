@@ -1,7 +1,12 @@
-use crate::{ppu::NesPPU, render::frame::Frame};
+use crate::{
+    ppu::NesPPU,
+    render::{frame::Frame, rect::Rect},
+    rom::Mirroring,
+};
 
 pub mod frame;
 pub mod palette;
+pub mod rect;
 
 /// Render a full game screen to a Frame (background + sprite).
 pub fn render(ppu: &NesPPU, frame: &mut Frame) {
@@ -9,7 +14,58 @@ pub fn render(ppu: &NesPPU, frame: &mut Frame) {
     render_sprite(ppu, frame);
 }
 
-/// Render the current screen background to a Frame struct.
+fn render_background(ppu: &NesPPU, frame: &mut Frame) {
+    let scroll_x = ppu.scrl_reg.scroll_x as usize;
+    let scroll_y = ppu.scrl_reg.scroll_y as usize;
+
+    let (main_nametable, second_nametable) = match (&ppu.mirroring, ppu.ctrl_reg.nametable_addr()) {
+        (Mirroring::Vertical, 0x2000)
+        | (Mirroring::Vertical, 0x2800)
+        | (Mirroring::Horizontal, 0x2000)
+        | (Mirroring::Horizontal, 0x2400) => (&ppu.vram[0..1024], &ppu.vram[1024..2048]),
+
+        (Mirroring::Vertical, 0x2400)
+        | (Mirroring::Vertical, 0x2C00)
+        | (Mirroring::Horizontal, 0x2800)
+        | (Mirroring::Horizontal, 0x2C00) => (&ppu.vram[1024..2048], &ppu.vram[0..1024]),
+
+        (_, _) => {
+            panic!("Not supported mirroring type {:?}", ppu.mirroring);
+        }
+    };
+
+    render_name_table(
+        ppu,
+        frame,
+        main_nametable,
+        Rect::new(scroll_x, scroll_y, 256, 240),
+        -(scroll_x as isize),
+        -(scroll_y as isize),
+    );
+    if scroll_x > 0 {
+        println!("scroll x");
+        render_name_table(
+            ppu,
+            frame,
+            second_nametable,
+            Rect::new(0, 0, scroll_x, 240),
+            (256 - scroll_x) as isize,
+            0,
+        );
+    } else if scroll_y > 0 {
+        println!("scroll y");
+        render_name_table(
+            ppu,
+            frame,
+            second_nametable,
+            Rect::new(0, 0, 256, scroll_y),
+            0,
+            (240 - scroll_y) as isize,
+        );
+    }
+}
+
+/// Render a nametable/frame as the background to a Frame struct.
 ///
 /// **HOW RENDERING BACKGROUND WORKS:**
 ///
@@ -30,30 +86,39 @@ pub fn render(ppu: &NesPPU, frame: &mut Frame) {
 /// 2. Determine which CHR ROM bank should be used for background tiles (by reading
 /// bit 4 from the PPU control register ~ `get_bg_bank_base_addr()` function).
 /// 3. Read 960 bytes from the specified nametable/frame and draw on the screen.
-fn render_background(ppu: &NesPPU, frame: &mut Frame) {
-    let bank = ppu.ctrl_reg.get_bg_bank_base_addr();
+fn render_name_table(
+    ppu: &NesPPU,
+    frame: &mut Frame,
+    name_table: &[u8],
+    view_port: Rect,
+    shift_x: isize,
+    shift_y: isize,
+) {
+    let bank_base = ppu.ctrl_reg.get_bg_bank_base_addr();
 
-    // The first name table for now
+    // For all tiles in this nametable
     for i in 0..960 {
-        // Tile index from the nametable/frame in VRAM
-        let tile_n = ppu.vram[i] as u16;
-
         // Calculate tile coordinates on the 32x30-tile screen
         let tile_x = i % 32;
         let tile_y = i / 32;
 
-        // Get the palette and color set
-        let palette = ppu.background_palette(tile_x, tile_y);
+        // Tile index from the nametable/frame in VRAM
+        let tile_n = name_table[i] as u16;
 
-        // Render the tile (`* 8` because each tile is 8x8 pixels and we need pixel coordinates)
-        render_one_tile(
+        // Get the palette and color set
+        let palette = ppu.background_palette(tile_x, tile_y, &name_table[960..1024]);
+
+        render_one_tile_with_shift(
             &ppu.chr_rom,
             frame,
             tile_x * 8,
             tile_y * 8,
             tile_n,
-            bank,
+            bank_base,
             &palette,
+            shift_x,
+            shift_y,
+            &view_port,
         );
     }
 }
@@ -84,7 +149,13 @@ the first bit of byte 8 (higher byte = high bit).
 /// address in the CHR ROM
 /// - `color_indices`: An array of 4 indices for 4 colors in the system palette, to be
 /// used for rendering the current tile
-pub fn render_one_tile(
+/// - `shift_x`: Shift in the x axis of the whole nametable
+/// - `shift_y`: Shift in the y axis of the whole nametable
+/// - `view_port`: The visible rectangle region of the nametable
+///
+/// The shift parameters are for scrolling, as a tile might be partially present
+/// on the screen.
+pub fn render_one_tile_with_shift(
     chr_rom: &Vec<u8>,
     frame: &mut Frame,
     tile_x: usize,
@@ -92,6 +163,9 @@ pub fn render_one_tile(
     tile_n: u16,
     bank: u16,
     color_indices: &[u8; 4],
+    shift_x: isize,
+    shift_y: isize,
+    view_port: &Rect,
 ) {
     // Get the tile pattern for the current tile
     let tile_base = (bank + tile_n * 16) as usize;
@@ -110,15 +184,51 @@ pub fn render_one_tile(
             let bit_idx = 7 - x;
             let value = (1 & (upper >> bit_idx)) << 1 | (1 & (lower >> bit_idx));
 
-            // Calculate pixel coordinates from tile coordinates
-            // Due to the way it is constructed, value can only be 0 -> 3.
-            frame.set_pixel(
-                tile_x + x,
-                tile_y + y,
-                palette::SYSTEM_PALLETE[color_indices[value as usize] as usize],
-            );
+            // Coordinates of this pixel
+            let pixel_x = tile_x + x;
+            let pixel_y = tile_y + y;
+
+            // If pixel is in the viewport -> Render it
+            if view_port.x1 <= pixel_x
+                && pixel_x < view_port.x2
+                && view_port.y1 <= pixel_y
+                && pixel_y < view_port.y2
+            {
+                // Calculate pixel coordinates from tile coordinates
+                // Due to the way it is constructed, value can only be 0 -> 3.
+                frame.set_pixel(
+                    (shift_x + pixel_x as isize) as usize,
+                    (shift_y + pixel_y as isize) as usize,
+                    palette::SYSTEM_PALLETE[color_indices[value as usize] as usize],
+                );
+            }
         }
     }
+}
+
+const DEFAULT_VIEWPORT: Rect = Rect::new(0, 0, 256, 240);
+
+pub fn render_one_tile(
+    chr_rom: &Vec<u8>,
+    frame: &mut Frame,
+    tile_x: usize,
+    tile_y: usize,
+    tile_n: u16,
+    bank: u16,
+    color_indices: &[u8; 4],
+) {
+    render_one_tile_with_shift(
+        chr_rom,
+        frame,
+        tile_x,
+        tile_y,
+        tile_n,
+        bank,
+        color_indices,
+        0,
+        0,
+        &DEFAULT_VIEWPORT,
+    );
 }
 
 /// Render all sprites into the Frame.

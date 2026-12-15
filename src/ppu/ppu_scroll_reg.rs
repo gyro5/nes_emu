@@ -1,8 +1,8 @@
 // Reference: https://www.nesdev.org/wiki/PPU_registers
 
 pub struct ScrollRegister {
-    scroll_x: u8,
-    scroll_y: u8,
+    pub scroll_x: u8,
+    pub scroll_y: u8,
     latch: bool,
 }
 

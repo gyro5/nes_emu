@@ -77,7 +77,7 @@ pub struct NesPPU {
     pub ctrl_reg: ControlRegister, // Control register (0x2000)
     mask_reg: MaskRegister,        // PPU mask register (0x2001)
     stat_reg: StatusRegister,      // PPU status register (0x2002)
-    scrl_reg: ScrollRegister,      // PPU scroll register (ox2005)
+    pub scrl_reg: ScrollRegister,      // PPU scroll register (ox2005)
     addr_reg: AddressRegister,     // PPU address register (0x2006)
     pub vram: [u8; 2048],          // VRAM, 2 KiB
 
@@ -195,6 +195,11 @@ impl NesPPU {
 
         // 341 PPU cycles to render each scanline
         if self.cycles >= 341 {
+            // Sprite 0 has been hit on the current scanline
+            if self.is_sprite_0_hit(self.cycles) {
+                self.stat_reg.set_sprite_zero_hit(true);
+            }
+
             // Reset the cycles and increment the scanline count
             self.cycles -= 341;
             self.scanline += 1;
@@ -223,6 +228,18 @@ impl NesPPU {
         return false;
     }
 
+    // Return true if sprite 0 hits the current scanline and dot on that scanline.
+    // This is an approximate of the actual NES behaviour.
+    fn is_sprite_0_hit(&self, cycle: usize) -> bool {
+        // Bytes 0 and 3 are the coordinates of sprite 0
+        let y = self.oam_data[0] as usize;
+        let x = self.oam_data[3] as usize;
+
+        // y of sprite 0 touches scanline, on this scanline x cycle (x dots)
+        // has passed, and sprites are being shown on screen
+        (y == self.scanline as usize) && x < cycle && self.mask_reg.show_sprites()
+    }
+
     /// Return the 4 colors used for a tile, given its x and y coordinates on a 32x30-tile
     /// screen. Each color is returned as an index to the system color table (`palette.rs`).
     ///
@@ -244,25 +261,25 @@ impl NesPPU {
     ///                                  [Y][Y] | [X][X]
     ///                                  [Y][Y] | [X][X]
     ///   ```
-    /// 
+    ///
     /// - Each 2 bit is an index (from 0 to 3) into an array of 4 background palettes.
     /// Each background palette is a group of 4 colors, but the first one is unused
     /// (the default background color is used instead).
-    /// 
+    ///
     /// See: https://www.nesdev.org/wiki/PPU_palettes#Palette_RAM. (As we can see in
     /// this link, there are 13 usable background colors and 12 usable sprite colors,
     /// for a total of 25 colors on the screen).
-    /// 
+    ///
     /// 64 attr bytes -> 8x8 bytes * 4x4 tiles per byte => 32x32 tiles (2 extra row as 32x30 tiles
     /// on screen only).
-    pub fn background_palette(&self, tile_x: usize, tile_y: usize) -> [u8; 4] {
+    pub fn background_palette(&self, tile_x: usize, tile_y: usize, attr_table: &[u8]) -> [u8; 4] {
         // Coordinates of the attr byte in the 8x8 mapping as described above.
         let attr_x = tile_x / 4;
         let attr_y = tile_y / 4;
 
         // Calculate 1D index from 2D indices and get the actual attr byte
         let attr_table_idx = attr_y * 8 + attr_x;
-        let attr_byte = self.vram[0x3c0 + attr_table_idx]; // TODO: still using hardcoded first nametable
+        let attr_byte = attr_table[attr_table_idx];
 
         // Calculate which of the 4 quarters (X, Y, Z, W as shown above) the tile belongs to
         // and get the corresponding palette table index.

@@ -70,4 +70,14 @@ impl ControlRegister {
             0x0000
         }
     }
+
+    pub fn nametable_addr(&self) -> usize {
+        match self.bits() & 0b11 {
+            0 => 0x2000, // 0b00 = 0
+            1 => 0x2400, // 0b01 = 1
+            2 => 0x2800, // 0b10 = 2
+            3 => 0x2C00, // 0b11 = 3
+            _ => panic!("Should not happen"),
+        }
+    }
 }
