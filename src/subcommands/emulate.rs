@@ -15,9 +15,11 @@ use crate::{
     rom::Rom,
 };
 
+const NANO_SEC_PER_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
+
 // The -500_000 is to account for the extra overhead, otherwise it will be lower
 // then 60 FPS and audio is a bit cracked.
-const NANO_SEC_PER_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60 - 500_000);
+const OVERHEAD_NANO_SEC: Duration = Duration::from_nanos(500_000);
 
 pub fn run(rom_path: &str) {
     // Set up SDL3 (following the example in the docs)
@@ -125,7 +127,7 @@ pub fn run(rom_path: &str) {
         }
 
         // Delay enough for 60 fps
-        std::thread::sleep(NANO_SEC_PER_FRAME - frame_start.elapsed());
+        std::thread::sleep(NANO_SEC_PER_FRAME - frame_start.elapsed() - OVERHEAD_NANO_SEC);
     });
 
     let mut cpu = CPU::new(bus);

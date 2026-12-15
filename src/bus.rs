@@ -1,5 +1,6 @@
 use crate::apu::APU;
 use crate::apu::pulse_wave_channel::PulseChannelByte;
+use crate::apu::triangle_channel::TriangleChannelByte;
 use crate::joypad::Joypad;
 use crate::ppu::PPU;
 use crate::{mem::Mem, ppu::NesPPU, rom::Rom};
@@ -151,6 +152,12 @@ impl<'a> Mem for Bus<'a> {
             0x4006 => self.apu.read_pulse2(PulseChannelByte::PulseByte3),
             0x4007 => self.apu.read_pulse2(PulseChannelByte::PulseByte4),
 
+            // APU triangle wave channel
+            0x4008 => self.apu.read_triangle(TriangleChannelByte::TriangleByte1),
+            // 0x4009 is unused
+            0x400A => self.apu.read_triangle(TriangleChannelByte::TriangleByte2),
+            0x400B => self.apu.read_triangle(TriangleChannelByte::TriangleByte3),
+
             0x4015 => self.apu.read_ctrl_reg(),
 
             0x4016 => self.joypad1.read(),
@@ -212,6 +219,12 @@ impl<'a> Mem for Bus<'a> {
             0x4005 => self.apu.write_pulse2(PulseChannelByte::PulseByte2, data),
             0x4006 => self.apu.write_pulse2(PulseChannelByte::PulseByte3, data),
             0x4007 => self.apu.write_pulse2(PulseChannelByte::PulseByte4, data),
+
+            // APU triangle wave channel
+            0x4008 => self.apu.write_triangle(TriangleChannelByte::TriangleByte1, data),
+            // 0x4009 is unused
+            0x400A => self.apu.write_triangle(TriangleChannelByte::TriangleByte2, data),
+            0x400B => self.apu.write_triangle(TriangleChannelByte::TriangleByte3, data),
 
             0x4015 => self.apu.write_ctrl_reg(data),
 

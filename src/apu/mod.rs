@@ -2,6 +2,7 @@ use crate::{
     apu::{
         apu_control_stat_reg::ControlStatRegister,
         pulse_wave_channel::{PulseChannel, PulseChannelByte},
+        triangle_channel::{TriangleChannel, TriangleChannelByte},
     },
     constants::{AUDIO_SAMPLE_RATE, CPU_FREQ},
 };
@@ -10,6 +11,7 @@ pub mod apu_control_stat_reg;
 pub mod envelope;
 pub mod length_counter;
 pub mod pulse_wave_channel;
+pub mod triangle_channel;
 
 /*
 Ref: https://www.nesdev.org/wiki/APU
@@ -32,6 +34,7 @@ pub struct APU {
     // Channels
     pulse1: PulseChannel,
     pulse2: PulseChannel,
+    triangle: TriangleChannel,
 
     // Output buffer and timer (to send to SDL)
     samples_buffer: Vec<f32>,
@@ -70,6 +73,7 @@ impl APU {
             ctrl_reg: ControlStatRegister::new(),
             pulse1: PulseChannel::new(),
             pulse2: PulseChannel::new(),
+            triangle: TriangleChannel::new(),
             samples_buffer: Vec::with_capacity(1024),
             audio_sample_timer: APU::CPU_CYCLES_PER_AUDIO_SAMPLE,
             flip_flop: true,
@@ -93,6 +97,9 @@ impl APU {
         if !self.ctrl_reg.contains(ControlStatRegister::PULSE2) {
             self.pulse2.length_counter.disable();
         }
+        if !self.ctrl_reg.contains(ControlStatRegister::TRIANGLE) {
+            self.triangle.length_counter.disable();
+        }
     }
 
     /// Read a byte from the APU pulse wave channel 1 (0x4000-0x4003)
@@ -113,6 +120,16 @@ impl APU {
     /// Write a byte to the APU pulse wave channel 2 (0x4004-0x4007)
     pub fn write_pulse2(&mut self, byte: PulseChannelByte, data: u8) {
         self.pulse2.update(byte, data);
+    }
+
+    /// Read a byte from the APU triangle wave channel (0x4008-0x400B)
+    pub fn read_triangle(&self, byte: TriangleChannelByte) -> u8 {
+        self.triangle.read(byte)
+    }
+
+    /// Write a byte to the APU triangle wave channel (0x4008-0x400B)
+    pub fn write_triangle(&mut self, byte: TriangleChannelByte, data: u8) {
+        self.triangle.update(byte, data);
     }
 
     pub fn tick(&mut self, cycles: u8) {
@@ -157,7 +174,7 @@ impl APU {
             self.flip_flop = !self.flip_flop;
 
             // Clock the triangle channel every cycle
-            // self.triangle.clock();
+            self.triangle.clock();
         }
     }
 
@@ -165,13 +182,17 @@ impl APU {
         // Envelope clocks at quarter frame
         self.pulse1.envelope.clock();
         self.pulse2.envelope.clock();
+
+        // Triangle linear counter too
+        self.triangle.clock_linear_counter();
     }
 
     fn clock_half_frame(&mut self) {
         // Length counter clocks at half frame
         self.pulse1.length_counter.count();
         self.pulse2.length_counter.count();
-        
+        self.triangle.length_counter.count();
+
         // Sweep counter is also half frame
         self.pulse1.clock_sweep_unit();
         self.pulse2.clock_sweep_unit();
@@ -179,8 +200,10 @@ impl APU {
 
     /// Return an audio sample to be provided to SDL
     fn get_mixer_sample(&mut self) -> f32 {
-        let sample_u8 = self.pulse1.get_one_sample() + self.pulse2.get_one_sample();
-        sample_u8 as f32 * 0.02
+        // Use the linear approximation formula here:
+        // https://www.nesdev.org/wiki/APU_Mixer
+        (self.pulse1.get_one_sample() + self.pulse2.get_one_sample()) as f32 * 0.00752
+            + 0.00851 * self.triangle.get_one_sample() as f32
     }
 
     pub fn get_samples_buffer(&self) -> &[f32] {
