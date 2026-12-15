@@ -228,11 +228,6 @@ impl<'a> CPU<'a> {
         self.update_zero_and_neg_flags(self.register_y);
     }
 
-    // fn get_byte_by_addr_mode(&mut self, mode: &AddressingMode) -> u8 {
-    //     let addr = self.get_operand_address(mode);
-    //     self.mem_read(addr)
-    // }
-
     /// Add to register A and set the Z, N, O, C flags
     fn add_to_reg_a(&mut self, operand: u8) {
         let prev_carry: u16 = if self.status.contains(CpuFlags::CARRY) {
@@ -277,8 +272,7 @@ impl<'a> CPU<'a> {
     }
 
     /// Compare a value in memory with a register value
-    fn compare(&mut self, reg: u8, mode: &AddressingMode) {
-        let addr = self.get_operand_address(mode);
+    fn compare(&mut self, reg: u8, addr: Option<u16>) {
         let value = self.mem_read(addr.unwrap());
         self.update_zero_and_neg_flags(reg.wrapping_sub(value));
         if reg >= value {
@@ -349,8 +343,6 @@ impl<'a> CPU<'a> {
             let mut check_page_crossed = false;
             let mut did_branch = false;
 
-            // println!("{:?}", opcode.name);
-
             match code {
                 // ADC - Add with carry to reg A
                 0x69 | 0x65 | 0x75 | 0x6D | 0x7D | 0x79 | 0x61 | 0x71 => {
@@ -380,7 +372,6 @@ impl<'a> CPU<'a> {
 
                 // ASL - Arithmetic Shift Left to memory
                 0x06 | 0x16 | 0x0E | 0x1E => {
-                    let addr = self.get_operand_address(mode);
                     let value = self.mem_read(addr.unwrap());
 
                     // Carry (this is different from Rust's overflowing_shl)
@@ -460,23 +451,22 @@ impl<'a> CPU<'a> {
 
                 // CMP - Compare with reg A
                 0xC9 | 0xC5 | 0xD5 | 0xCD | 0xDD | 0xD9 | 0xC1 | 0xD1 => {
-                    self.compare(self.register_a, mode);
+                    self.compare(self.register_a, addr);
                     check_page_crossed = true;
                 }
 
                 // CPX - Compare with reg X
                 0xE0 | 0xE4 | 0xEC => {
-                    self.compare(self.register_x, mode);
+                    self.compare(self.register_x, addr);
                 }
 
                 // CPY - Compare with reg Y
                 0xC0 | 0xC4 | 0xCC => {
-                    self.compare(self.register_y, mode);
+                    self.compare(self.register_y, addr);
                 }
 
                 // DEC - Decrement memory
                 0xC6 | 0xD6 | 0xCE | 0xDE => {
-                    let addr = self.get_operand_address(mode);
                     let value = self.mem_read(addr.unwrap());
                     let result = value.wrapping_sub(1);
                     self.mem_write(addr.unwrap(), result);
@@ -498,7 +488,6 @@ impl<'a> CPU<'a> {
 
                 // INC - Increment memory
                 0xE6 | 0xF6 | 0xEE | 0xFE => {
-                    let addr = self.get_operand_address(mode);
                     let value = self.mem_read(addr.unwrap());
                     let result = value.wrapping_add(1);
                     self.mem_write(addr.unwrap(), result);
@@ -585,7 +574,6 @@ impl<'a> CPU<'a> {
 
                 // LSR - Logical right shift to memory
                 0x46 | 0x56 | 0x4E | 0x5E => {
-                    let addr = self.get_operand_address(mode);
                     let value = self.mem_read(addr.unwrap());
                     if value & 0b0000_0001 != 0 {
                         self.status.insert(CpuFlags::CARRY);
@@ -656,7 +644,6 @@ impl<'a> CPU<'a> {
 
                 // ROL - Rotate left memory
                 0x26 | 0x36 | 0x2E | 0x3E => {
-                    let addr = self.get_operand_address(mode);
                     let value = self.mem_read(addr.unwrap());
 
                     let carry_bit = if self.status.contains(CpuFlags::CARRY) {
@@ -692,7 +679,6 @@ impl<'a> CPU<'a> {
 
                 // ROR - Rotate right memory
                 0x66 | 0x76 | 0x6E | 0x7E => {
-                    let addr = self.get_operand_address(mode);
                     let value = self.mem_read(addr.unwrap());
 
                     let carry_bit = if self.status.contains(CpuFlags::CARRY) {
@@ -746,19 +732,16 @@ impl<'a> CPU<'a> {
 
                 // STA - Store from A to memory
                 0x85 | 0x95 | 0x8d | 0x9d | 0x99 | 0x81 | 0x91 => {
-                    let addr = self.get_operand_address(mode);
                     self.mem_write(addr.unwrap(), self.register_a);
                 }
 
                 // STX - Store from X to memory
                 0x86 | 0x96 | 0x8E => {
-                    let addr = self.get_operand_address(mode);
                     self.mem_write(addr.unwrap(), self.register_x);
                 }
 
                 // STY - Store from Y to memory
                 0x84 | 0x94 | 0x8C => {
-                    let addr = self.get_operand_address(mode);
                     self.mem_write(addr.unwrap(), self.register_y);
                 }
 
@@ -826,7 +809,7 @@ mod test {
     fn test_0xa9_lda_immediate_load_data() {
         let mut cpu = CPU::new(Bus::new(
             rom::test::create_test_rom(vec![0xa9, 0x05, 0x00]),
-            |_,_,_| {},
+            |_, _, _| {},
         ));
         cpu.run();
         assert_eq!(cpu.register_a, 0x05);
@@ -838,7 +821,7 @@ mod test {
     fn test_0xa9_lda_zero_flag() {
         let mut cpu = CPU::new(Bus::new(
             rom::test::create_test_rom(vec![0xa9, 0x00, 0x00]),
-            |_,_,_| {},
+            |_, _, _| {},
         ));
         cpu.run();
         assert!(cpu.status.bits() & 0b0000_0010 == 0b10);
@@ -848,7 +831,7 @@ mod test {
     fn test_lda_from_memory() {
         let mut cpu = CPU::new(Bus::new(
             rom::test::create_test_rom(vec![0xa5, 0x10, 0x00]),
-            |_,_,_| {},
+            |_, _, _| {},
         ));
         cpu.mem_write(0x10, 0x55);
         cpu.run();
@@ -859,7 +842,7 @@ mod test {
     fn test_0xaa_tax_move_a_to_x() {
         let mut cpu = CPU::new(Bus::new(
             rom::test::create_test_rom(vec![0xa9, 0x12, 0xaa, 0x00]),
-            |_,_,_| {},
+            |_, _, _| {},
         ));
         cpu.run();
         assert_eq!(cpu.register_x, 0x12)
@@ -873,7 +856,7 @@ mod test {
         // BRK
         let mut cpu = CPU::new(Bus::new(
             rom::test::create_test_rom(vec![0xa9, 0xc0, 0xaa, 0xe8, 0x00]),
-            |_,_,_| {},
+            |_, _, _| {},
         ));
         cpu.run();
         assert_eq!(cpu.register_x, 0xc1)
@@ -883,7 +866,7 @@ mod test {
     fn test_inx_overflow() {
         let mut cpu = CPU::new(Bus::new(
             rom::test::create_test_rom(vec![0xa9, 0xff, 0xaa, 0xe8, 0xe8, 0x00]),
-            |_,_,_| {},
+            |_, _, _| {},
         ));
         cpu.run();
         assert_eq!(cpu.register_x, 1)
